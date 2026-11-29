@@ -79,6 +79,13 @@ class AuthService(
         val preAuthToken: String
     )
 
+    sealed interface TotpVerifyResult {
+        data class LoggedIn(val login: LoginResult) : TotpVerifyResult
+
+        /** 2차 비밀번호를 만들어야 로그인이 끝난다. 같은 preAuthToken 으로 setupSecondaryPasswordOnLogin 을 부른다 */
+        data object SecondaryPasswordSetupRequired : TotpVerifyResult
+    }
+
     @Transactional
     fun login(req: LoginReq): PreAuthResult {
         val member = memberRepository.findByLoginId(req.loginId)
@@ -136,9 +143,9 @@ class AuthService(
         )
     }
 
-    @Transactional
     /** browserRefreshToken = 로그인 요청에 함께 온 이 브라우저의 refresh 쿠키 (같은 브라우저에서 다시 로그인했는지 가린다) */
-    fun totpVerify(preAuthToken: String, code: String, browserRefreshToken: String?): LoginResult {
+    @Transactional
+    fun totpVerify(preAuthToken: String, code: String, browserRefreshToken: String?): TotpVerifyResult {
         val loginId = validatePreAuthToken(preAuthToken)
         val member = memberRepository.findByLoginId(loginId)
             .orElseThrow { MemberNotFoundException() }
@@ -167,6 +174,42 @@ class AuthService(
         redisTemplate.delete("${RedisKeyPrefix.PRE_AUTH_TOKEN.prefix}$preAuthToken")
         redisTemplate.delete("${RedisKeyPrefix.PRE_AUTH_SECRET.prefix}$preAuthToken")
 
+        // 2차 비밀번호가 없으면 토큰을 주기 전에 만들게 한다. 로그인한 뒤에 만들 수 있으면
+        // 로그인 상태(쿠키)만 손에 넣은 사람이 대신 만들어 보호된 화면에 들어간다.
+        if (member.secondaryPassword == null) {
+            redisTemplate.opsForValue().set(
+                "${RedisKeyPrefix.PRE_AUTH_SECONDARY_SETUP.prefix}$preAuthToken",
+                loginId,
+                preAuthTokenTtlSetup,
+                TimeUnit.SECONDS
+            )
+            return TotpVerifyResult.SecondaryPasswordSetupRequired
+        }
+
+        return TotpVerifyResult.LoggedIn(completeLogin(member, browserRefreshToken))
+    }
+
+    /**
+     * 2차 비밀번호가 없는 회원의 로그인 마지막 단계. TOTP 를 통과한 로그인에서만 처음 만들 수 있고, 만들면 토큰을 준다.
+     * 같은 로그인으로 두 번 보내도 한 번만 받도록 대기 표시를 꺼내면서 지운다.
+     */
+    @Transactional
+    fun setupSecondaryPasswordOnLogin(preAuthToken: String, req: SecondaryPasswordSetupReq, browserRefreshToken: String?): LoginResult {
+        val loginId = redisTemplate.opsForValue().getAndDelete("${RedisKeyPrefix.PRE_AUTH_SECONDARY_SETUP.prefix}$preAuthToken")
+            ?: throw PreAuthTokenInvalidException()
+        val member = memberRepository.findByLoginId(loginId)
+            .orElseThrow { MemberNotFoundException() }
+
+        if (member.isSuspended()) throw AccountPermanentlyLockedException()
+        if (member.secondaryPassword != null) throw SecondaryPasswordAlreadySetException()
+
+        member.secondaryPassword = passwordEncoder.encode(req.password)
+        return completeLogin(member, browserRefreshToken)
+    }
+
+    /** 로그인의 마지막: 다른 곳 로그인을 끊고 토큰을 만든다. 트랜잭션 안에서 부른다(연결 끊기는 커밋 뒤) */
+    private fun completeLogin(member: Member, browserRefreshToken: String?): LoginResult {
+        val loginId = member.loginId
         val passwordChangeRequired = isPasswordChangeRequired(member)
 
         // 계정당 한 곳만 로그인한다. 다른 브라우저·기기에서 로그인해 있던 경우에만 그쪽 연결을 끊고,
@@ -362,9 +405,9 @@ class AuthService(
     }
 
     /**
-     * 관리자가 회원의 2차 비밀번호를 지운다(잊어버린 회원을 위한 것). 회원은 다음에 2차 비밀번호를 새로 만든다.
+     * 관리자가 회원의 2차 비밀번호를 지운다(잊어버린 회원을 위한 것). 회원은 다음 로그인 때 2차 비밀번호를 새로 만든다.
      * 회원 스스로는 현재 값을 모르면 바꿀 수 없으므로 이것이 유일한 복구 수단이다.
-     * 틀려서 쌓인 횟수(정지 포함)도 0 으로 돌리고, 유지 중이던 2차 인증도 끝낸다. 정지를 푸는 방법은 이것뿐이다.
+     * 틀려서 쌓인 횟수(정지 포함)도 0 으로 돌리고, 로그인도 끝낸다. 정지를 푸는 방법은 이것뿐이다.
      */
     @Transactional
     fun resetSecondaryPassword(loginId: String) {
@@ -375,26 +418,9 @@ class AuthService(
         member.secondaryPassword = null
         // 횟수 칸은 회원 객체로는 쓰지 않는다(Member.failedSecondaryAttempts 참고). 같은 트랜잭션 안에서 쿼리로 0 을 만든다.
         memberRepository.resetSecondaryAttempts(loginId)
+        // 2차 비밀번호는 로그인 도중에만 처음 만들 수 있으므로 로그인을 끝내 다시 로그인하게 한다(2차 인증도 함께 끝난다).
         // 비밀번호가 실제로 지워진(커밋된) 뒤에 끝낸다. 먼저 끝내면 그 사이 옛 비밀번호로 인증이 다시 생길 수 있다.
-        afterCommit { invalidateSecondaryAuth(loginId) }
-    }
-
-    /**
-     * 2차 비밀번호를 처음 만든다. 이미 있는 회원은 거부한다: 로그인만 한 상태로 현재 2차 비밀번호를 모른 채 덮어쓸 수 있으면
-     * 2차 인증이 의미가 없어진다. 바꾸려면 changeSecondaryPassword(현재 값 확인)를 거쳐야 한다.
-     */
-    @Transactional
-    fun setupSecondaryPassword(loginId: String, req: SecondaryPasswordSetupReq) {
-        val member = memberRepository.findByLoginId(loginId)
-            .orElseThrow { MemberNotFoundException() }
-
-        if (member.secondaryPassword != null) {
-            throw SecondaryPasswordAlreadySetException()
-        }
-
-        // 예전 2차 비밀번호로 받아 둔 인증이 남아 있으면 끝낸다(관리자가 초기화한 뒤 새로 만드는 경우). 새 값으로 다시 인증해야 한다.
-        invalidateSecondaryAuth(loginId)
-        member.secondaryPassword = passwordEncoder.encode(req.password)
+        afterCommit { endSession(member) }
     }
 
     /**

@@ -33,6 +33,12 @@ class AuthController(
 ) {
     private val log = KotlinLogging.logger {}
 
+    companion object {
+        /** 사전 인증 쿠키 시간. AuthService 의 대기 표시(310초·610초)보다 조금 짧게 */
+        private const val PRE_AUTH_VERIFY_COOKIE_SECONDS = 5 * 60L   // 등록된 TOTP 입력
+        private const val PRE_AUTH_SETUP_COOKIE_SECONDS = 10 * 60L   // TOTP 첫 등록, 로그인 중 2차 비밀번호 설정
+    }
+
     @PostMapping("/login")
     fun login(
         @RequestBody req: LoginReq,
@@ -41,7 +47,8 @@ class AuthController(
         log.debug { "login: ${req.loginId}" }
 
         val result = authService.login(req)
-        response.addHeader(HttpHeaders.SET_COOKIE, createPreAuthTokenCookie(result.preAuthToken))
+        val cookieSeconds = if (result.preAuthRes.totpSetupRequired) PRE_AUTH_SETUP_COOKIE_SECONDS else PRE_AUTH_VERIFY_COOKIE_SECONDS
+        response.addHeader(HttpHeaders.SET_COOKIE, createPreAuthTokenCookie(result.preAuthToken, cookieSeconds))
 
         return ResponseEntity(
             ApiResponse(
@@ -75,21 +82,60 @@ class AuthController(
         @CookieValue(name = "refreshToken", required = false) browserRefreshToken: String?,
         @RequestBody req: TotpVerifyReq,
         response: HttpServletResponse
+    ): ResponseEntity<ApiResponse<TotpVerifyRes>> {
+        if (preAuthToken == null) throw PreAuthTokenMissingException()
+
+        return when (val result = authService.totpVerify(preAuthToken, req.code, browserRefreshToken)) {
+            is AuthService.TotpVerifyResult.LoggedIn -> {
+                setLoginCookies(response, result.login)
+                ResponseEntity(
+                    ApiResponse(
+                        code = ResponseCode.AUTH_TOTP_VERIFY.code,
+                        message = ResponseCode.AUTH_TOTP_VERIFY.message,
+                        result = TotpVerifyRes(token = result.login.tokenRes)
+                    ), HttpStatus.OK
+                )
+            }
+            // 같은 사전 인증 쿠키로 2차 비밀번호를 만든다. 설정 시간(10분)에 맞춰 쿠키를 다시 준다
+            AuthService.TotpVerifyResult.SecondaryPasswordSetupRequired -> {
+                response.addHeader(HttpHeaders.SET_COOKIE, createPreAuthTokenCookie(preAuthToken, PRE_AUTH_SETUP_COOKIE_SECONDS))
+                ResponseEntity(
+                    ApiResponse(
+                        code = ResponseCode.AUTH_SECONDARY_SETUP_REQUIRED.code,
+                        message = ResponseCode.AUTH_SECONDARY_SETUP_REQUIRED.message,
+                        result = TotpVerifyRes(secondaryPasswordSetupRequired = true)
+                    ), HttpStatus.OK
+                )
+            }
+        }
+    }
+
+    /** 2차 비밀번호가 없는 회원의 로그인 마지막 단계. TOTP 를 통과한 로그인(사전 인증 쿠키)에서만 처음 만들 수 있고, 만들면 로그인된다 */
+    @PostMapping("/login/secondary-password")
+    fun setupSecondaryPasswordOnLogin(
+        @CookieValue(name = "preAuthToken", required = false) preAuthToken: String?,
+        @CookieValue(name = "refreshToken", required = false) browserRefreshToken: String?,
+        @Valid @RequestBody req: SecondaryPasswordSetupReq,
+        response: HttpServletResponse
     ): ResponseEntity<ApiResponse<TokenRes>> {
         if (preAuthToken == null) throw PreAuthTokenMissingException()
 
-        val result = authService.totpVerify(preAuthToken, req.code, browserRefreshToken)
-        response.addHeader(HttpHeaders.SET_COOKIE, expirePreAuthTokenCookie())
-        response.addHeader(HttpHeaders.SET_COOKIE, createAccessTokenCookie(result.accessToken))
-        response.addHeader(HttpHeaders.SET_COOKIE, createRefreshTokenCookie(result.refreshToken))
+        val result = authService.setupSecondaryPasswordOnLogin(preAuthToken, req, browserRefreshToken)
+        setLoginCookies(response, result)
 
         return ResponseEntity(
             ApiResponse(
-                code = ResponseCode.AUTH_TOTP_VERIFY.code,
-                message = ResponseCode.AUTH_TOTP_VERIFY.message,
+                code = ResponseCode.AUTH_SECONDARY_SETUP.code,
+                message = ResponseCode.AUTH_SECONDARY_SETUP.message,
                 result = result.tokenRes
             ), HttpStatus.OK
         )
+    }
+
+    private fun setLoginCookies(response: HttpServletResponse, login: AuthService.LoginResult) {
+        response.addHeader(HttpHeaders.SET_COOKIE, expirePreAuthTokenCookie())
+        response.addHeader(HttpHeaders.SET_COOKIE, createAccessTokenCookie(login.accessToken))
+        response.addHeader(HttpHeaders.SET_COOKIE, createRefreshTokenCookie(login.refreshToken))
     }
 
     @PostMapping("/reissue")
@@ -241,22 +287,6 @@ class AuthController(
         )
     }
 
-    @PostMapping("/secondary-password/setup")
-    fun setupSecondaryPassword(
-        @AuthenticationPrincipal userDetails: CustomUserDetails,
-        @Valid @RequestBody req: SecondaryPasswordSetupReq
-    ): ResponseEntity<ApiResponse<Nothing?>> {
-        authService.setupSecondaryPassword(userDetails.username, req)
-
-        return ResponseEntity(
-            ApiResponse(
-                code = ResponseCode.AUTH_SECONDARY_SETUP.code,
-                message = ResponseCode.AUTH_SECONDARY_SETUP.message,
-                result = null
-            ), HttpStatus.OK
-        )
-    }
-
     @GetMapping("/secondary-password/lock-status")
     fun getSecondaryPasswordLockStatus(
         @AuthenticationPrincipal userDetails: CustomUserDetails,
@@ -333,13 +363,13 @@ class AuthController(
         )
     }
 
-    private fun createPreAuthTokenCookie(preAuthToken: String): String =
+    private fun createPreAuthTokenCookie(preAuthToken: String, maxAgeSeconds: Long): String =
         ResponseCookie.from("preAuthToken", preAuthToken)
             .httpOnly(true)
             .secure(cookieSecure)
             .sameSite("Strict")
             .path("/api/auth")
-            .maxAge(5 * 60)
+            .maxAge(maxAgeSeconds)
             .build()
             .toString()
 

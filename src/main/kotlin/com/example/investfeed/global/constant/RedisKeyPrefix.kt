@@ -26,6 +26,7 @@ enum class RedisKeyPrefix(
     ETF_DIVIDEND_FETCH("etf_dividend:fetch:", "ETF 분배금 외부 수집 상태 (성공 시 그날 자정까지, 실패 시 10분 동안 다시 부르지 않음)"),
     PRE_AUTH_TOKEN("PRE_AUTH:", "TOTP 등록 전 임시 토큰"),
     PRE_AUTH_SECRET("PRE_AUTH_SECRET:", "TOTP 등록 전 임시 secret"),
+    PRE_AUTH_SECONDARY_SETUP("PRE_AUTH_SEC_SETUP:", "TOTP 를 통과하고 2차 비밀번호 첫 설정을 기다리는 로그인 (값=loginId)"),
     SECONDARY_AUTH("SEC_AUTH:", "관리자 2차 인증 세션"),
     REFRESH_TOKEN("RT:", "JWT refresh token"),
     REFRESH_ROTATE("RTROT:", "JWT refresh token 재발급 유예 매핑"),
