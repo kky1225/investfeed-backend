@@ -46,6 +46,22 @@ class NotificationController(
         )
     }
 
+    /** 알림 목록에 목표 금액·리밸런싱 비중까지 담는다. 2차 인증 경로 (SecurityPaths.SECONDARY_AUTH_PATTERNS) */
+    @GetMapping("secure")
+    @RequiresAction(action = Actions.READ)
+    fun getSecureNotifications(
+        @AuthenticationPrincipal user: CustomUserDetails,
+        req: NotificationListReq
+    ): ResponseEntity<ApiResponse<List<NotificationRes>>> {
+        return ResponseEntity(
+            ApiResponse(
+                code = ResponseCode.NOTIFICATION_LIST.code,
+                message = ResponseCode.NOTIFICATION_LIST.message,
+                result = notificationService.getNotifications(user.member.id, req.assetType, includePrivate = true)
+            ), HttpStatus.OK
+        )
+    }
+
     @GetMapping("unread-count")
     @RequiresAction(action = Actions.READ)
     fun getUnreadCount(

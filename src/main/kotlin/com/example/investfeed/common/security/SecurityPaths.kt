@@ -59,6 +59,7 @@ object SecurityPaths {
         "/api/goals/**",                  // 투자 목표
         "/api/rebalancing/**",            // 리밸런싱
         "/api/assistant/secure/**",       // AI 비서 개인 파트·비서 토큰 (시장 파트는 로그인만)
+        "/api/notifications/secure/**",   // 알림의 목표 금액·리밸런싱 비중 (알림 목록은 로그인만, 숫자만 빠진다)
     )
 
     //

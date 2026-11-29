@@ -25,14 +25,15 @@ class NotificationService(
 ) {
     private val log = KotlinLogging.logger {}
 
-    fun getNotifications(memberId: Long, assetType: AssetType? = null): List<NotificationRes> {
+    /** includePrivate: 목표·리밸런싱 알림의 숫자까지 담을지 (2차 인증 경로에서만 true) */
+    fun getNotifications(memberId: Long, assetType: AssetType? = null, includePrivate: Boolean = false): List<NotificationRes> {
         val notifications = if (assetType != null) {
             notificationRepository.findByMemberIdAndAssetTypeOrderByCreatedAtDesc(memberId, assetType)
         } else {
             notificationRepository.findByMemberIdOrderByCreatedAtDesc(memberId)
         }
         val links = linkResolver.links(notifications)
-        return notifications.map { NotificationRes.from(it, links[it.id]) }
+        return notifications.map { NotificationRes.from(it, links[it.id], includePrivate) }
     }
 
     fun getUnreadCount(memberId: Long): Int {
