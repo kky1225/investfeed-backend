@@ -26,6 +26,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class UsSessionBaseService(
     private val tossAuthClient: TossAuthClient,
     private val tossMarketClient: TossMarketClient,
+    private val usTossSymbolService: UsTossSymbolService,
     private val redisTemplate: RedisTemplate<String, String>,
 ) {
     private val log = KotlinLogging.logger {}
@@ -76,12 +77,14 @@ class UsSessionBaseService(
     suspend fun currentBases(stkCds: Collection<String>): SessionBase? {
         val loginId = tossAuthClient.currentLoginIdOrNull() ?: return null
         if (!tossAuthClient.hasApiKey(loginId)) return null
-        val tickers = stkCds.map { it.substringBefore("_").trim() }.filter { it.isNotBlank() }.distinct()
+        // _US 접미어만 뗀다. BAC_pe 같은 우선주 티커의 밑줄은 종목코드의 일부다
+        val tickers = stkCds.map { it.removeSuffix("_US").trim() }.filter { it.isNotBlank() }.distinct()
         if (tickers.isEmpty()) return null
 
         val current = currentSession() ?: return null
+        val tossSymbols = usTossSymbolService.tossSymbols(tickers)
         val closes = coroutineScope {
-            tickers.map { t -> async { regularClose(t, current.baseDate, current.cacheable)?.let { t to it } } }.awaitAll()
+            tickers.map { t -> async { regularClose(t, tossSymbols[t], current.baseDate, current.cacheable)?.let { t to it } } }.awaitAll()
         }.filterNotNull().toMap()
         return SessionBase(current.session, current.baseDate, closes)
     }
@@ -110,8 +113,9 @@ class UsSessionBaseService(
         if (i < 1) return emptyMap()
         val baseDate = days[i - 1].first
 
+        val tossSymbols = usTossSymbolService.tossSymbols(tickers)
         return coroutineScope {
-            tickers.distinct().map { t -> async { regularClose(t, baseDate, cacheable = true)?.let { t to it } } }.awaitAll()
+            tickers.distinct().map { t -> async { regularClose(t, tossSymbols[t], baseDate, cacheable = true)?.let { t to it } } }.awaitAll()
         }.filterNotNull().toMap()
     }
 
@@ -127,9 +131,9 @@ class UsSessionBaseService(
         if (loginId == null || valid.isEmpty() || !tossAuthClient.hasApiKey(loginId)) {
             emptyMap()
         } else {
-            val closes = streamCloses(valid.keys.map { it.substringBefore("_").trim() })
+            val closes = streamCloses(valid.keys.map { it.removeSuffix("_US").trim() })
             valid.mapNotNull { (stkCd, cur) ->
-                closes[stkCd.substringBefore("_").trim()]?.let { stkCd to PriceChange.of(cur, it) }
+                closes[stkCd.removeSuffix("_US").trim()]?.let { stkCd to PriceChange.of(cur, it) }
             }.toMap()
         }
     } catch (e: CancellationException) {
@@ -169,12 +173,14 @@ class UsSessionBaseService(
         }
     }
 
-    private suspend fun regularClose(ticker: String, date: LocalDate, cacheable: Boolean): Double? {
+    /** ticker: 키움 티커 (Redis 키), tossSymbol: 토스 종목코드. 토스에 없는 종목(null)이면 부르지 않는다 */
+    private suspend fun regularClose(ticker: String, tossSymbol: String?, date: LocalDate, cacheable: Boolean): Double? {
+        if (tossSymbol == null) return null
         val key = "$PREFIX$ticker:$date"
         redisTemplate.opsForValue().get(key)?.let { return if (it == MISSING) null else it.toDoubleOrNull() }
 
         val candles = try {
-            tossMarketClient.dailyCandles(ticker, CANDLE_COUNT).result?.candles.orEmpty()
+            tossMarketClient.dailyCandles(tossSymbol, CANDLE_COUNT).result?.candles.orEmpty()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

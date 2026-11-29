@@ -7,8 +7,10 @@ import com.example.investfeed.toss.annotation.TossToken
 import com.example.investfeed.toss.auth.service.TossAuthClient
 import com.example.investfeed.toss.exception.TossApiException
 import com.example.investfeed.toss.exception.TossCandleException
+import com.example.investfeed.toss.exception.TossListedStockException
 import com.example.investfeed.toss.exception.TossMarketCalendarException
 import com.example.investfeed.toss.market.dto.res.TossCandleRes
+import com.example.investfeed.toss.market.dto.res.TossListedStockRes
 import com.example.investfeed.toss.market.dto.res.TossUsMarketCalendarRes
 import mu.KotlinLogging
 import org.springframework.beans.factory.annotation.Qualifier
@@ -54,6 +56,36 @@ class TossMarketClient(
             throw e
         } catch (e: Exception) {
             log.apiFailure(e) { "toss dailyCandles Error: symbol=$symbol" }
+            throw ExternalApiFailureException(e)
+        }
+    }
+
+    /** 거래소별 거래 가능 종목 전체 (market: NYSE·NASDAQ·AMEX·US_ETC 등). 토스는 하루 1회 조회 후 저장을 권장한다 */
+    @TossToken
+    suspend fun listedStocks(market: String): TossListedStockRes {
+        val accessToken = tossAuthClient.getCurrentAccessToken()
+
+        try {
+            val res = tossWebClient.get()
+                .uri("$DEFAULT_URL/api/v1/stocks/all?market={market}", market)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
+                .retrieve()
+                .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossApiException() })
+                .awaitBodyOrNull<TossListedStockRes>()
+
+            if (res?.result == null) {
+                log.error { "토스 API 응답 오류: api=listedStocks, market=$market" }
+                throw TossListedStockException()
+            }
+            return res
+        } catch (e: TossApiException) {
+            throw e
+        } catch (e: TossListedStockException) {
+            throw e
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log.apiFailure(e) { "toss listedStocks Error: market=$market" }
             throw ExternalApiFailureException(e)
         }
     }

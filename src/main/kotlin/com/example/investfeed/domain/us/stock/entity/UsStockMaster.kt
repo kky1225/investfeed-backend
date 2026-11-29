@@ -31,6 +31,10 @@ class UsStockMaster(
     @Column
     val isEtf: String? = null,
 
+    @Column
+    val tossSymbol: String? = null, // 토스 종목코드 (키움 BRKb ↔ 토스 표기). 토스에 없는 종목이면 null
+
+
     @Column(nullable = false)
     val updatedAt: LocalDateTime = LocalDateTime.now()
 )

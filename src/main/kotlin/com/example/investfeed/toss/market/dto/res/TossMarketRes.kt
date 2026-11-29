@@ -4,6 +4,18 @@ data class TossCandleRes(
     var result: TossCandlePage? = null
 )
 
+data class TossListedStockRes(
+    var result: List<TossListedStock>? = null
+)
+
+data class TossListedStock(
+    var symbol: String? = null, // 토스 종목코드 (캔들·실시간 구독에 쓰는 값)
+    var name: String? = null, // 한글 종목명
+    var securityType: String? = null,
+    var isCommonShare: Boolean? = null,
+    var isinCode: String? = null,
+)
+
 data class TossCandlePage(
     var candles: List<TossCandle>? = null, // 최신순
     var nextBefore: String? = null, // 다음 페이지 before 값. 마지막이면 null

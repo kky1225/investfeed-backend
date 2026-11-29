@@ -42,7 +42,8 @@ class StockMasterSyncScheduler(
     @EventListener(ApplicationReadyEvent::class)
     fun initialLoad() {
         val syncKr = stockMasterRepository.count() == 0L
-        val syncUs = usStockMasterRepository.count() == 0L
+        // toss_symbol 을 한 번도 채우지 않았으면(컬럼 추가 직후) 미국도 다시 적재한다
+        val syncUs = usStockMasterRepository.count() == 0L || !usStockMasterRepository.existsByTossSymbolIsNotNull()
 
         if (!syncKr && !syncUs) {
             return
@@ -76,7 +77,7 @@ class StockMasterSyncScheduler(
 
         if (syncUs) {
             try {
-                run.report("미국 ${usStockInfoService.syncAll()}건")
+                run.report("미국 ${usStockInfoService.syncAll().summary}")
             } catch (e: Exception) {
                 log.failure(e) { "미국 종목 마스터 적재 실패" }
                 run.report("미국 실패")

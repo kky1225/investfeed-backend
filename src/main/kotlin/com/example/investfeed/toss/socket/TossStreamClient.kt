@@ -1,6 +1,7 @@
 package com.example.investfeed.toss.socket
 
 import com.example.investfeed.domain.us.stock.service.UsSessionBaseService
+import com.example.investfeed.domain.us.stock.service.UsTossSymbolService
 import com.example.investfeed.kiwoom.config.WebSocketHandler
 import com.example.investfeed.toss.auth.service.TossAuthClient
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -20,6 +21,7 @@ class TossStreamClient(
     private val tossSocketManager: TossSocketManager,
     private val tossAuthClient: TossAuthClient,
     private val usSessionBaseService: UsSessionBaseService,
+    private val usTossSymbolService: UsTossSymbolService,
     private val webSocketHandler: WebSocketHandler,
     private val objectMapper: ObjectMapper,
 ) {
@@ -30,6 +32,9 @@ class TossStreamClient(
 
     // 계정 → 종목별 전일대비 기준 종가. 다음 등록이 덮어쓰므로 유휴 정리 때는 지우지 않는다 (정리 직후 들어온 등록 값을 지우지 않도록)
     private val closes = ConcurrentHashMap<String, Map<String, Double>>()
+
+    // 계정 → 토스 코드별 화면 티커. 토스 체결을 화면이 등록한 티커(키움 표기)로 되돌려 보낸다
+    private val tickersBySymbol = ConcurrentHashMap<String, Map<String, String>>()
 
     /** 정리 스케줄러(매분): 화면 소켓이 5분간 없는 회원의 토스 연결을 끊는다 */
     fun releaseIdleConnections() {
@@ -44,26 +49,33 @@ class TossStreamClient(
         val loginId = tossAuthClient.currentLoginIdOrNull() ?: return false
         if (!tossAuthClient.hasApiKey(loginId)) return false
 
-        if (tickers.isEmpty()) {
+        // 토스에 없는 종목은 구독하지 않는다 (키움 표기 그대로 보내면 받을 수 없다)
+        val tossSymbols = usTossSymbolService.tossSymbols(tickers)
+        if (tossSymbols.isEmpty()) {
             closes.remove(loginId)
+            tickersBySymbol.remove(loginId)
             tossSocketManager.clear(loginId)
             return true
         }
 
-        closes[loginId] = runBlocking { usSessionBaseService.streamCloses(tickers) }   // 구독 직후 오는 체결부터 새 기준으로 계산하도록 먼저 바꾼다
-        tossSocketManager.subscribe(loginId, tickers.toSet(), ::onTrade, ::onLost)
+        // 구독 직후 오는 체결부터 새 기준으로 계산하도록 먼저 바꾼다
+        closes[loginId] = runBlocking { usSessionBaseService.streamCloses(tossSymbols.keys) }
+        tickersBySymbol[loginId] = tossSymbols.entries.associate { (ticker, symbol) -> symbol to ticker }
+        tossSocketManager.subscribe(loginId, tossSymbols.values.toSet(), ::onTrade, ::onLost)
         return true
     }
 
-    /** 토스 소켓 수신 스레드에서 불린다 */
+    /** 토스 소켓 수신 스레드에서 불린다. symbol: 토스 코드 */
     private fun onTrade(loginId: String, symbol: String, price: String) {
-        val prevClose = closes[loginId]?.get(symbol) ?: return
+        val ticker = tickersBySymbol[loginId]?.get(symbol) ?: return
+        val prevClose = closes[loginId]?.get(ticker) ?: return
         val cur = price.toDoubleOrNull()?.takeIf { it > 0 } ?: return
-        webSocketHandler.sendTo(setOf(loginId), tradeMessage(symbol, cur, prevClose))
+        webSocketHandler.sendTo(setOf(loginId), tradeMessage(ticker, cur, prevClose))
     }
 
     private fun onLost(loginId: String) {
         closes.remove(loginId)
+        tickersBySymbol.remove(loginId)
         webSocketHandler.requestReconnect(setOf(loginId))
     }
 

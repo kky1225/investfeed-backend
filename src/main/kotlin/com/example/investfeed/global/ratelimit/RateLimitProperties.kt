@@ -27,6 +27,9 @@ class RateLimitProperties(
     val tossMarketDataChartIntervalMs: Long,
     @param:Value("\${external-api.rate-limit.toss-auth-interval-ms:200}")
     val tossAuthIntervalMs: Long,
+    // STOCK_ALL 그룹 한도는 공식 명세에 숫자가 없다. 하루 몇 번만 부르므로 넉넉히 1초 간격
+    @param:Value("\${external-api.rate-limit.toss-stock-all-interval-ms:1000}")
+    val tossStockAllIntervalMs: Long,
     @param:Value("\${external-api.rate-limit.log-delays-over-ms:0}")
     val logDelaysOverMs: Long,
     @param:Value("\${external-api.rate-limit.toss-429-max-retry:1}")
