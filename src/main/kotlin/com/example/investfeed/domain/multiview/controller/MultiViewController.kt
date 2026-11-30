@@ -113,7 +113,7 @@ class MultiViewController(
     fun streamMultiViewStocks(
         @RequestBody req: MultiViewStockStreamReq
     ): ResponseEntity<ApiResponse<Nothing?>> {
-        // 토스로 받는 종목만 빼고 나머지(토스 코드가 없는 종목)는 키움으로 받는다
+        // 토스로 받는 종목만 빼고 나머지(토스 코드나 기준 종가가 없는 종목)는 키움으로 받는다
         val byToss = tossStreamClient.register(req.usItems.map { it.stkCd })
         val usItems = req.usItems.filterNot { it.stkCd in byToss }
         kiwoomStreamClient.register(
