@@ -11,6 +11,7 @@ import com.example.investfeed.global.holiday.HolidayService
 import com.example.investfeed.domain.notification.entity.Direction
 import com.example.investfeed.domain.notification.service.NotificationService
 import com.example.investfeed.domain.notification.service.NotificationSettingService
+import com.example.investfeed.domain.us.stock.service.UsBrokerSymbolService
 import com.example.investfeed.kiwoom.holding.client.HoldingClient
 import com.example.investfeed.kiwoom.holding.dto.req.KiwoomHoldingReq
 import com.example.investfeed.domain.auth.entity.MemberApiKey
@@ -42,6 +43,7 @@ class HoldingSyncScheduler(
     private val holidayService: HolidayService,
     private val notificationService: NotificationService,
     private val notificationSettingService: NotificationSettingService,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -138,8 +140,14 @@ class HoldingSyncScheduler(
                     val accountSeq = (accounts.firstOrNull { it.accountType == "BROKERAGE" } ?: accounts.firstOrNull())?.accountSeq
                     val items = accountSeq?.let { runBlocking { tossHoldingClient.getHoldings(it) }?.items } ?: emptyList()
 
+                    // 미국 종목은 토스 코드(BRK.B)를 서비스 종목 키(BRKb)로 바꿔 저장한다 (TossHoldingService 와 같은 규칙)
+                    val usTickers = usBrokerSymbolService.tickers(
+                        UsBrokerSymbolService.TOSS,
+                        items.filter { TossSymbolMapper.isUs(it.marketCountry) }.mapNotNull { it.symbol },
+                    )
                     val holdings = items.mapNotNull { item ->
-                        val symbol = item.symbol ?: return@mapNotNull null
+                        val isUs = TossSymbolMapper.isUs(item.marketCountry)
+                        val symbol = item.symbol?.let { if (isUs) usTickers[it] ?: it else it } ?: return@mapNotNull null
                         TossSymbolMapper.toStkCd(symbol, item.marketCountry) to (item.name ?: symbol)
                     }
 

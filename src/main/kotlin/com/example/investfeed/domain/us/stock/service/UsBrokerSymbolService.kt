@@ -49,6 +49,17 @@ class UsBrokerSymbolService(
     }
 
     /**
+     * 그 증권사 코드 → 티커 (symbols 의 반대). 토스 보유종목처럼 증권사가 준 코드를 서비스 종목 키로 바꿀 때 쓴다.
+     * 행에 없는 코드는 그대로 둔다 (증권사가 실제로 준 값이라 버리지 않는다. 행이 생기면 다음 조회부터 바뀐다)
+     */
+    fun tickers(brokerName: String, brokerSymbols: Collection<String>): Map<String, String> {
+        val distinct = brokerSymbols.distinct()
+        if (distinct.isEmpty()) return emptyMap()
+        val rows = usStockBrokerSymbolRepository.findByBrokerIdAndSymbolIn(broker(brokerName).id, distinct).groupBy { it.symbol }
+        return distinct.associateWith { s -> rows[s]?.first()?.stkCd ?: s }
+    }
+
+    /**
      * 마스터 적재 때 부른다 (같은 트랜잭션). 키움 행은 마스터와 함께 매번 바꾸고, 토스 행은 토스 목록을 받은 날만 바꾼다.
      * 받지 못한 날은 토스 행을 건드리지 않는다 (받은 적이 없으면 비어 있고, 그동안 토스 쪽 조회는 하지 않는다)
      */

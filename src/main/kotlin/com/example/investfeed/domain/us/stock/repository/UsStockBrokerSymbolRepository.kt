@@ -10,6 +10,8 @@ interface UsStockBrokerSymbolRepository : JpaRepository<UsStockBrokerSymbol, Lon
 
     fun findByBrokerIdAndStkCdIn(brokerId: Long, stkCds: Collection<String>): List<UsStockBrokerSymbol>
 
+    fun findByBrokerIdAndSymbolIn(brokerId: Long, symbols: Collection<String>): List<UsStockBrokerSymbol>
+
     fun existsByBrokerId(brokerId: Long): Boolean
 
     @Modifying

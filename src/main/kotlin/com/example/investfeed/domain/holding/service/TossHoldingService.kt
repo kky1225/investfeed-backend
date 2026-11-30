@@ -1,5 +1,6 @@
 package com.example.investfeed.domain.holding.service
 
+import com.example.investfeed.domain.us.stock.service.UsBrokerSymbolService
 import com.example.investfeed.domain.us.stock.service.UsSessionBaseService
 import com.example.investfeed.domain.auth.exception.ApiKeyNotFoundException
 import com.example.investfeed.domain.auth.repository.MemberApiKeyRepository
@@ -42,6 +43,7 @@ class TossHoldingService(
     private val usStockMasterRepository: UsStockMasterRepository,
     private val usEtfService: UsEtfService,
     private val usSessionBaseService: UsSessionBaseService,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -96,18 +98,23 @@ class TossHoldingService(
             )
         }
 
-        val stexTpBySymbol = resolveStexTps(items)
+        // 미국 종목은 토스 코드(BRK.B)를 서비스 종목 키(BRKb)로 바꿔 쓴다. 국내는 코드가 같다
+        val usTickers = usBrokerSymbolService.tickers(
+            UsBrokerSymbolService.TOSS,
+            items.filter { TossSymbolMapper.isUs(it.marketCountry) }.mapNotNull { it.symbol },
+        )
+        val stexTpByTicker = resolveStexTps(usTickers.values)
         // 미국 ETF 는 티커로 표기 (키움 보유 HoldingService 와 같은 규칙)
-        val etfTickers = usEtfService.etfTickers(items.filter { TossSymbolMapper.isUs(it.marketCountry) }.mapNotNull { it.symbol })
+        val etfTickers = usEtfService.etfTickers(usTickers.values.toList())
 
         var totEvltAmt = 0L
         var totPurAmt = 0L
         var totEvltPl = 0L
 
         val holdingList = items.mapNotNull { item ->
-            val symbol = item.symbol ?: return@mapNotNull null
-            val stkCd = TossSymbolMapper.toStkCd(symbol, item.marketCountry)
             val isUs = TossSymbolMapper.isUs(item.marketCountry)
+            val symbol = item.symbol?.let { if (isUs) usTickers[it] ?: it else it } ?: return@mapNotNull null
+            val stkCd = TossSymbolMapper.toStkCd(symbol, item.marketCountry)
             val v = evaluate(item, usdKrwRate)
 
             totEvltAmt += v.evltAmt
@@ -127,7 +134,7 @@ class TossHoldingService(
                 possRt = "0",
                 predClosePric = "0",
                 dayPl = v.dayPl.toString(),
-                stexTp = if (isUs) stexTpBySymbol[symbol] else null,
+                stexTp = if (isUs) stexTpByTicker[symbol] else null,
                 usStkCd = if (isUs) symbol else null,
                 curPrcUsd = if (isUs) item.lastPrice else null,
                 purPricUsd = if (isUs) item.averagePurchasePrice else null,
@@ -168,20 +175,19 @@ class TossHoldingService(
         )
     }
 
-    private fun resolveStexTps(items: List<TossHoldingItem>): Map<String, String> {
-        val usSymbols = items.filter { TossSymbolMapper.isUs(it.marketCountry) }
-            .mapNotNull { it.symbol }
-            .distinct()
-        if (usSymbols.isEmpty()) return emptyMap()
+    /** tickers: 서비스 종목 키 (토스 코드를 바꾼 값) */
+    private fun resolveStexTps(tickers: Collection<String>): Map<String, String> {
+        val distinct = tickers.distinct()
+        if (distinct.isEmpty()) return emptyMap()
 
-        val stexTpBySymbol = usStockMasterRepository.findByStkCdIn(usSymbols)
+        val stexTpByTicker = usStockMasterRepository.findByStkCdIn(distinct)
             .associate { it.stkCd to it.stexTp }
 
-        val missing = usSymbols - stexTpBySymbol.keys
+        val missing = distinct - stexTpByTicker.keys
         if (missing.isNotEmpty()) {
             log.warn { "미국 종목 마스터 미등록으로 거래소구분을 채우지 못했습니다: $missing" }
         }
-        return stexTpBySymbol
+        return stexTpByTicker
     }
 
     private fun evaluate(

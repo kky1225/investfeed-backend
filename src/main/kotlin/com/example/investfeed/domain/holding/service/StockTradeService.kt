@@ -12,6 +12,7 @@ import com.example.investfeed.domain.holding.entity.BrokerType
 import com.example.investfeed.domain.holding.repository.BrokerRepository
 import com.example.investfeed.domain.holding.repository.MemberHoldingRepository
 import com.example.investfeed.domain.security.CustomUserDetails
+import com.example.investfeed.domain.us.stock.service.UsBrokerSymbolService
 import com.example.investfeed.kiwoom.holding.client.HoldingClient
 import com.example.investfeed.kiwoom.holding.dto.req.KiwoomHoldingReq
 import com.example.investfeed.kiwoom.order.client.KiwoomTradeHistoryClient
@@ -47,6 +48,7 @@ class StockTradeService(
     private val brokerRepository: BrokerRepository,
     private val memberApiKeyRepository: MemberApiKeyRepository,
     private val memberHoldingRepository: MemberHoldingRepository,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -57,6 +59,7 @@ class StockTradeService(
         // 키움 거래내역을 한 번에 조회하는 기간. 두 달은 받아 주는 것을 확인했고(2026-11-18), 더 긴 기간은 확인하지 않았다
         private const val KIWOOM_WINDOW_MONTHS = 2L
         private val CODE_PATTERN = Regex("^[A-Za-z0-9.\\-]{1,12}$")
+        private val US_CODE_PATTERN = Regex("^[A-Za-z0-9._\\-]{1,20}$")
         private val DATE = DateTimeFormatter.BASIC_ISO_DATE
         private val DATE_TIME = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
         private val KR_ZONE = ZoneId.of("Asia/Seoul")
@@ -68,8 +71,10 @@ class StockTradeService(
 
     fun getTrades(rawStkCd: String, req: StockTradeReq): StockTradeRes {
         // 화면의 국내 종목 코드는 거래소 구분이 붙어 온다(122630_AL). 증권사 조회와 보유 대조는 6자리 코드로 한다.
-        val stkCd = rawStkCd.substringBefore('_')
-        require(CODE_PATTERN.matches(stkCd)) { "종목 코드를 확인해주세요." }
+        // 미국은 _US 접미어만 뗀다. BAC_pe 같은 우선주 티커의 밑줄은 종목코드의 일부다 (잘라 내면 보통주 체결이 그려진다)
+        val stkCd = if (req.market == StockTradeMarket.US) rawStkCd.removeSuffix("_US") else rawStkCd.substringBefore('_')
+        val pattern = if (req.market == StockTradeMarket.US) US_CODE_PATTERN else CODE_PATTERN
+        require(pattern.matches(stkCd)) { "종목 코드를 확인해주세요." }
         val userDetails = SecurityContextHolder.getContext().authentication?.principal as? CustomUserDetails
             ?: throw IllegalStateException("인증 정보를 찾을 수 없습니다.")
         val loginId = userDetails.username
@@ -150,15 +155,19 @@ class StockTradeService(
 
     /** 토스는 국내·미국을 한 조회로 주고 최종 체결 시각을 준다. 취소·거부된 주문(체결 수량 0)은 뺀다. */
     private suspend fun tossTrades(stkCd: String, market: StockTradeMarket, from: LocalDate, to: LocalDate): BrokerTrades {
+        val us = market == StockTradeMarket.US
+        // 미국은 서비스 종목 키(BRKb)를 토스 코드(BRK.B)로 바꿔 부른다. 토스 코드가 없는 종목이면 부르지 않는다
+        val symbol = if (us) {
+            usBrokerSymbolService.symbols(UsBrokerSymbolService.TOSS, listOf(stkCd))[stkCd] ?: return BrokerTrades(emptyList(), null)
+        } else stkCd
         val accounts = tossAccountClient.getAccounts()
         val accountSeq = (accounts.firstOrNull { it.accountType == "BROKERAGE" } ?: accounts.firstOrNull())?.accountSeq
             ?: return BrokerTrades(emptyList(), null)
-        val us = market == StockTradeMarket.US
         val currency = if (us) "USD" else "KRW"
         val zone = if (us) US_ZONE else KR_ZONE
 
-        val trades = tossOrderClient.closedOrders(accountSeq, stkCd, from, to).mapNotNull { order ->
-            if (order.symbol != stkCd || order.currency != currency) return@mapNotNull null
+        val trades = tossOrderClient.closedOrders(accountSeq, symbol, from, to).mapNotNull { order ->
+            if (order.symbol != symbol || order.currency != currency) return@mapNotNull null
             val side = when (order.side) {
                 "BUY" -> StockTradeSide.BUY
                 "SELL" -> StockTradeSide.SELL
@@ -179,7 +188,7 @@ class StockTradeService(
 
         // 평단가는 종목 통화 기준(국내 원, 미국 달러)이라 차트의 가격과 같은 단위다.
         val holding = tossHoldingClient.getHoldings(accountSeq)?.items.orEmpty()
-            .firstOrNull { it.symbol == stkCd && TossSymbolMapper.isUs(it.marketCountry) == us }
+            .firstOrNull { it.symbol == symbol && TossSymbolMapper.isUs(it.marketCountry) == us }
             ?.let { holdingOf(TOSS, it.quantity, it.averagePurchasePrice) }
 
         return BrokerTrades(trades, holding)
