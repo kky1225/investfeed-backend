@@ -11,6 +11,7 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * 토스 미국 실시간 등록. 토스 연동 회원은 미국 실시간을 토스 체결로 받고, 미연동 회원은 키움 그대로다.
+ * 토스 코드가 없는 종목(키움에만 있는 종목)은 연동 회원도 키움으로 받는다.
  * 토스 체결은 키움 미국 실시간 체결가(FE)와 같은 형식으로 보내 화면은 그대로 쓴다.
  *
  * 키움과 같은 규칙: 화면 이동에도 연결은 유지하고 다음 화면 등록이 구독을 덮어쓴다. 등록할 미국 종목이 없으면 구독만 비우고,
@@ -43,29 +44,31 @@ class TossStreamClient(
 
     /**
      * 화면 실시간 등록 (키움 등록 전에 부른다). tickers: 미국 종목 티커.
-     * 토스 연동 회원이면 토스로 구독하고 true 를 돌려준다 (토스 종목코드를 아직 받지 못했으면 false). 이때 호출부는 미국 종목을 키움에 등록하지 않는다
+     * 토스 연동 회원이면 토스 코드가 있는 종목을 토스로 구독하고, 토스로 받는 티커를 돌려준다.
+     * 호출부는 돌려받은 티커만 키움 등록에서 빼고 나머지(토스 코드가 없는 종목)는 키움으로 받는다.
+     * 미연동 회원이거나 토스 종목코드를 아직 받지 못했으면 빈 집합 (전부 키움)
      */
-    fun register(tickers: List<String>): Boolean {
-        val loginId = tossAuthClient.currentLoginIdOrNull() ?: return false
-        if (!tossAuthClient.hasApiKey(loginId)) return false
+    fun register(tickers: List<String>): Set<String> {
+        val loginId = tossAuthClient.currentLoginIdOrNull() ?: return emptySet()
+        if (!tossAuthClient.hasApiKey(loginId)) return emptySet()
         // 토스 종목코드를 한 번도 받지 못했으면 토스에 보낼 코드를 모르니 미연동 회원처럼 키움으로 받는다
         if (usBrokerSymbolService.tossSymbolsMissing()) {
             clear(loginId)   // 남은 토스 구독이 키움 체결과 섞이지 않게
-            return false
+            return emptySet()
         }
 
-        // 토스에 없는 종목은 구독하지 않는다 (키움 표기 그대로 보내면 받을 수 없다)
+        // 토스 코드가 없는 종목은 토스로 구독하지 않는다 (키움 표기 그대로 보내면 받을 수 없다). 그 종목은 호출부가 키움에 등록한다
         val tossSymbols = usBrokerSymbolService.symbols(UsBrokerSymbolService.TOSS, tickers)
         if (tossSymbols.isEmpty()) {
             clear(loginId)
-            return true
+            return emptySet()
         }
 
         // 구독 직후 오는 체결부터 새 기준으로 계산하도록 먼저 바꾼다
         closes[loginId] = runBlocking { usSessionBaseService.streamCloses(tossSymbols.keys) }
         tickersBySymbol[loginId] = tossSymbols.entries.associate { (ticker, symbol) -> symbol to ticker }
         tossSocketManager.subscribe(loginId, tossSymbols.values.toSet(), ::onTrade, ::onLost)
-        return true
+        return tossSymbols.keys
     }
 
     /** 토스 소켓 수신 스레드에서 불린다. symbol: 토스 코드 */

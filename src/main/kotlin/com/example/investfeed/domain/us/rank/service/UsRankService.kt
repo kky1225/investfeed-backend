@@ -148,7 +148,9 @@ class UsRankService(
     fun streamUsStocks(
         req: UsStockStreamReq
     ) {
-        val usItems = if (tossStreamClient.register(req.items.map { it.stkCd })) emptyList() else req.items
+        // 토스로 받는 종목만 빼고 나머지(토스 코드가 없는 종목)는 키움으로 받는다
+        val byToss = tossStreamClient.register(req.items.map { it.stkCd })
+        val usItems = req.items.filterNot { it.stkCd in byToss }
         kiwoomStreamClient.register(
             StreamEntry(
                 market = StreamMarket.US,

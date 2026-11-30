@@ -238,7 +238,8 @@ class UsStockInfoService(
         )
 
     fun streamUsStock(stkCd: String, stexTp: String) {
-        val byToss = tossStreamClient.register(listOf(stkCd))
+        // 토스 코드가 없는 종목이면 키움으로 받는다
+        val byToss = stkCd in tossStreamClient.register(listOf(stkCd))
         kiwoomStreamClient.register(
             StreamEntry(
                 market = StreamMarket.US,
