@@ -14,7 +14,7 @@ class UsStockMaster(
     val stexTp: String, // NA:AMEX, ND:NASDAQ, NY:NYSE
 
     @Column(nullable = false)
-    val stkCd: String,
+    val stkCd: String, // 서비스 종목 키 (지금은 키움 표기). 증권사별 코드는 UsStockBrokerSymbol
 
     @Column
     val stkNm: String? = null,
@@ -30,9 +30,6 @@ class UsStockMaster(
 
     @Column
     val isEtf: String? = null,
-
-    @Column
-    val tossSymbol: String? = null, // 토스 종목코드 (키움 BRKb ↔ 토스 표기). 토스에 없는 종목이면 null
 
 
     @Column(nullable = false)

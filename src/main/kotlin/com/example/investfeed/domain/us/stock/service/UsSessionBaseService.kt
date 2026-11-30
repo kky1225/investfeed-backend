@@ -26,7 +26,7 @@ import kotlin.coroutines.cancellation.CancellationException
 class UsSessionBaseService(
     private val tossAuthClient: TossAuthClient,
     private val tossMarketClient: TossMarketClient,
-    private val usTossSymbolService: UsTossSymbolService,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
     private val redisTemplate: RedisTemplate<String, String>,
 ) {
     private val log = KotlinLogging.logger {}
@@ -77,12 +77,13 @@ class UsSessionBaseService(
     suspend fun currentBases(stkCds: Collection<String>): SessionBase? {
         val loginId = tossAuthClient.currentLoginIdOrNull() ?: return null
         if (!tossAuthClient.hasApiKey(loginId)) return null
+        if (usBrokerSymbolService.tossSymbolsMissing()) return null   // 실시간도 키움으로 받는 동안은 미연동 회원과 같게
         // _US 접미어만 뗀다. BAC_pe 같은 우선주 티커의 밑줄은 종목코드의 일부다
         val tickers = stkCds.map { it.removeSuffix("_US").trim() }.filter { it.isNotBlank() }.distinct()
         if (tickers.isEmpty()) return null
 
         val current = currentSession() ?: return null
-        val tossSymbols = usTossSymbolService.tossSymbols(tickers)
+        val tossSymbols = usBrokerSymbolService.symbols(UsBrokerSymbolService.TOSS, tickers)
         val closes = coroutineScope {
             tickers.map { t -> async { regularClose(t, tossSymbols[t], current.baseDate, current.cacheable)?.let { t to it } } }.awaitAll()
         }.filterNotNull().toMap()
@@ -101,6 +102,7 @@ class UsSessionBaseService(
      * 토스 연동 회원 문맥에서만 부른다 (그 회원 토큰으로 받는다)
      */
     suspend fun streamCloses(tickers: Collection<String>): Map<String, Double> {
+        if (usBrokerSymbolService.tossSymbolsMissing()) return emptyMap()   // 실시간이 키움이면 첫 시세도 키움 기준
         val now = Instant.now()
         val cal = calendar(now) ?: return emptyMap()
         val days = listOfNotNull(cal.previousBusinessDay, cal.today, cal.nextBusinessDay).mapNotNull { day ->
@@ -113,7 +115,7 @@ class UsSessionBaseService(
         if (i < 1) return emptyMap()
         val baseDate = days[i - 1].first
 
-        val tossSymbols = usTossSymbolService.tossSymbols(tickers)
+        val tossSymbols = usBrokerSymbolService.symbols(UsBrokerSymbolService.TOSS, tickers)
         return coroutineScope {
             tickers.distinct().map { t -> async { regularClose(t, tossSymbols[t], baseDate, cacheable = true)?.let { t to it } } }.awaitAll()
         }.filterNotNull().toMap()

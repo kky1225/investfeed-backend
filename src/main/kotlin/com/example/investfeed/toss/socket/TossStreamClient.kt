@@ -1,7 +1,7 @@
 package com.example.investfeed.toss.socket
 
 import com.example.investfeed.domain.us.stock.service.UsSessionBaseService
-import com.example.investfeed.domain.us.stock.service.UsTossSymbolService
+import com.example.investfeed.domain.us.stock.service.UsBrokerSymbolService
 import com.example.investfeed.kiwoom.config.WebSocketHandler
 import com.example.investfeed.toss.auth.service.TossAuthClient
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -21,7 +21,7 @@ class TossStreamClient(
     private val tossSocketManager: TossSocketManager,
     private val tossAuthClient: TossAuthClient,
     private val usSessionBaseService: UsSessionBaseService,
-    private val usTossSymbolService: UsTossSymbolService,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
     private val webSocketHandler: WebSocketHandler,
     private val objectMapper: ObjectMapper,
 ) {
@@ -43,18 +43,21 @@ class TossStreamClient(
 
     /**
      * 화면 실시간 등록 (키움 등록 전에 부른다). tickers: 미국 종목 티커.
-     * 토스 연동 회원이면 토스로 구독하고 true 를 돌려준다. 이때 호출부는 미국 종목을 키움에 등록하지 않는다
+     * 토스 연동 회원이면 토스로 구독하고 true 를 돌려준다 (토스 종목코드를 아직 받지 못했으면 false). 이때 호출부는 미국 종목을 키움에 등록하지 않는다
      */
     fun register(tickers: List<String>): Boolean {
         val loginId = tossAuthClient.currentLoginIdOrNull() ?: return false
         if (!tossAuthClient.hasApiKey(loginId)) return false
+        // 토스 종목코드를 한 번도 받지 못했으면 토스에 보낼 코드를 모르니 미연동 회원처럼 키움으로 받는다
+        if (usBrokerSymbolService.tossSymbolsMissing()) {
+            clear(loginId)   // 남은 토스 구독이 키움 체결과 섞이지 않게
+            return false
+        }
 
         // 토스에 없는 종목은 구독하지 않는다 (키움 표기 그대로 보내면 받을 수 없다)
-        val tossSymbols = usTossSymbolService.tossSymbols(tickers)
+        val tossSymbols = usBrokerSymbolService.symbols(UsBrokerSymbolService.TOSS, tickers)
         if (tossSymbols.isEmpty()) {
-            closes.remove(loginId)
-            tickersBySymbol.remove(loginId)
-            tossSocketManager.clear(loginId)
+            clear(loginId)
             return true
         }
 
@@ -71,6 +74,12 @@ class TossStreamClient(
         val prevClose = closes[loginId]?.get(ticker) ?: return
         val cur = price.toDoubleOrNull()?.takeIf { it > 0 } ?: return
         webSocketHandler.sendTo(setOf(loginId), tradeMessage(ticker, cur, prevClose))
+    }
+
+    private fun clear(loginId: String) {
+        closes.remove(loginId)
+        tickersBySymbol.remove(loginId)
+        tossSocketManager.clear(loginId)
     }
 
     private fun onLost(loginId: String) {

@@ -2,6 +2,7 @@ package com.example.investfeed.domain.us.stock.service
 
 import com.example.investfeed.common.util.failure
 import com.example.investfeed.domain.us.stock.dto.req.UsStockChartType
+import com.example.investfeed.domain.us.stock.dto.result.MasterSyncResult
 import com.example.investfeed.domain.us.stock.dto.req.UsStockDetailReq
 import com.example.investfeed.domain.us.stock.dto.res.UsSessionBase
 import com.example.investfeed.domain.us.stock.dto.res.UsStockChart
@@ -42,7 +43,7 @@ class UsStockInfoService(
     private val usStockChartClient: UsStockChartClient,
     private val usStockMasterRepository: UsStockMasterRepository,
     private val usSessionBaseService: UsSessionBaseService,
-    private val usTossSymbolService: UsTossSymbolService,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
     private val watchlistService: WatchlistService,
 ) {
     private val log = KotlinLogging.logger {}
@@ -247,57 +248,31 @@ class UsStockInfoService(
         )
     }
 
-    /** 종목 마스터 적재 결과. tossMatched: 토스 코드를 찾은 종목 수, tossFailed: 토스 목록을 받지 못해 이전 토스 코드를 이어 쓴 경우 */
-    data class MasterSyncResult(val count: Int, val tossMatched: Int, val tossFailed: Boolean) {
-        val summary: String get() = "${count}건 (토스 ${if (tossFailed) "조회 실패, 이전 코드 유지" else "${tossMatched}건"})"
-    }
-
+    /** 미국 종목 마스터와 증권사별 종목코드를 다시 넣는다 */
     @Transactional
     fun syncAll(): MasterSyncResult {
-        val items = (usStockClient.usStockInfoList(KiwoomUsStockInfoListReq(stex_tp = "%")).list ?: emptyList())
+        val masters = (usStockClient.usStockInfoList(KiwoomUsStockInfoListReq(stex_tp = "%")).list ?: emptyList())
             .distinctBy { "${it.stex_tp}|${it.stk_cd}" }
-            .filter { it.stex_tp != null && it.stk_cd != null }
-
-        // 토스 목록을 받지 못한 날은 전날 토스 코드를 이어 쓴다 (테이블을 비우고 다시 넣기 때문).
-        // 한 번도 맞춘 적이 없으면 키움 코드를 그대로 넣는다 (맞추기 전과 같은 동작. 비워 두면 토스 실시간·종가가 전부 멈춘다)
-        val tossSymbols = try {
-            usTossSymbolService.matchAll(items.mapNotNull { it.stk_cd })
-        } catch (e: Exception) {
-            log.failure(e) { "토스 종목 목록 조회 실패, 이전 토스 코드 유지" }
-            null
-        }
-        val previousTossSymbols = if (tossSymbols == null) {
-            usStockMasterRepository.findAll().mapNotNull { m -> m.tossSymbol?.let { m.stkCd to it } }.toMap()
-        } else {
-            emptyMap()
-        }
-        val tossSymbolOf: (String) -> String? = when {
-            tossSymbols != null -> { code -> tossSymbols[code] }
-            previousTossSymbols.isNotEmpty() -> { code -> previousTossSymbols[code] }
-            else -> { code -> code }
-        }
-
-        val masters = items.map {
-            val stkCd = it.stk_cd!!
-            UsStockMaster(
-                stexTp = it.stex_tp!!,
-                stkCd = stkCd,
-                stkNm = it.stk_nm,
-                stkEnm = it.stk_enm,
-                mkgb = it.mkgb,
-                upgb = it.upgb,
-                isEtf = it.isEtf,
-                tossSymbol = tossSymbolOf(stkCd),
-            )
-        }
+            .mapNotNull {
+                val stexTp = it.stex_tp ?: return@mapNotNull null
+                val stkCd = it.stk_cd ?: return@mapNotNull null
+                UsStockMaster(
+                    stexTp = stexTp,
+                    stkCd = stkCd,
+                    stkNm = it.stk_nm,
+                    stkEnm = it.stk_enm,
+                    mkgb = it.mkgb,
+                    upgb = it.upgb,
+                    isEtf = it.isEtf,
+                )
+            }
+        // 빈 목록으로 지우면 마스터와 맞춰 둔 증권사별 코드가 전부 사라진다
+        check(masters.isNotEmpty()) { "키움 미국 종목 목록이 비어 있음" }
 
         usStockMasterRepository.deleteAllInBatch()
         usStockMasterRepository.saveAll(masters)
+        val toss = usBrokerSymbolService.replaceSymbols(masters)
 
-        return MasterSyncResult(
-            count = masters.size,
-            tossMatched = masters.count { it.tossSymbol != null },
-            tossFailed = tossSymbols == null,
-        )
+        return MasterSyncResult(count = masters.size, toss = toss)
     }
 }

@@ -8,6 +8,7 @@ import com.example.investfeed.domain.monitoring.service.SchedulerRun
 import com.example.investfeed.domain.stock.repository.StockMasterRepository
 import com.example.investfeed.domain.stock.service.StockMasterSyncService
 import com.example.investfeed.domain.us.stock.repository.UsStockMasterRepository
+import com.example.investfeed.domain.us.stock.service.UsBrokerSymbolService
 import com.example.investfeed.domain.us.stock.service.UsStockInfoService
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import mu.KotlinLogging
@@ -25,6 +26,7 @@ class StockMasterSyncScheduler(
     private val usStockInfoService: UsStockInfoService,
     private val stockMasterRepository: StockMasterRepository,
     private val usStockMasterRepository: UsStockMasterRepository,
+    private val usBrokerSymbolService: UsBrokerSymbolService,
     private val authClient: AuthClient,
     private val schedulerLogService: SchedulerLogService,
     @param:Value("\${scheduler.login-id:admin}")
@@ -42,8 +44,8 @@ class StockMasterSyncScheduler(
     @EventListener(ApplicationReadyEvent::class)
     fun initialLoad() {
         val syncKr = stockMasterRepository.count() == 0L
-        // toss_symbol 을 한 번도 채우지 않았으면(컬럼 추가 직후) 미국도 다시 적재한다
-        val syncUs = usStockMasterRepository.count() == 0L || !usStockMasterRepository.existsByTossSymbolIsNotNull()
+        // 토스 종목코드를 한 번도 받지 못했으면 미국도 다시 적재한다
+        val syncUs = usStockMasterRepository.count() == 0L || usBrokerSymbolService.tossSymbolsMissing()
 
         if (!syncKr && !syncUs) {
             return

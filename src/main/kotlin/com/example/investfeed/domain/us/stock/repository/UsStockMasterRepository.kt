@@ -21,6 +21,4 @@ interface UsStockMasterRepository : JpaRepository<UsStockMaster, Long> {
     fun findByStexTpAndStkCd(stexTp: String, stkCd: String): UsStockMaster?
 
     fun findByStkCdIn(stkCds: Collection<String>): List<UsStockMaster>
-
-    fun existsByTossSymbolIsNotNull(): Boolean
 }
