@@ -59,7 +59,7 @@ class UsBrokerSymbolService(
         val matched = try {
             matchToss(masters.map { it.stkCd })
         } catch (e: Exception) {
-            log.failure(e) { "토스 종목 목록 조회 실패" }
+            log.failure(e) { "토스 종목코드 적재 실패" }   // 목록 조회 실패 또는 맞는 종목 0건 (사유는 예외 메시지)
             return TossSymbolSyncResult(matched = 0, failed = true)
         }
 
