@@ -29,6 +29,8 @@ class UsBrokerSymbolService(
         const val TOSS = "토스증권"
         private val TOSS_MARKETS = listOf("NYSE", "NASDAQ", "AMEX", "US_ETC")
         private val TOSS_REQUIRED_MARKETS = setOf("NYSE", "NASDAQ")
+        private val CLASS_SHARE = Regex("^([A-Z]+)([a-z])$")        // 키움 BRKb → 토스 BRK.B
+        private val PREFERRED_SHARE = Regex("^([A-Z]+)_p([a-z])$")  // 키움 MS_pa → 토스 MS-A
     }
 
     /**
@@ -76,8 +78,9 @@ class UsBrokerSymbolService(
     fun tossSymbolsMissing(): Boolean = !usStockBrokerSymbolRepository.existsByBrokerId(broker(TOSS).id)
 
     /**
-     * 키움 코드별 토스 코드. 토스 목록에 같은 코드가 있으면 그대로, 없으면 기호를 빼고 대문자로 맞춰 하나만 맞을 때 쓴다.
-     * 맞는 게 없는 종목은 결과에 없다. 토스 목록을 받지 못하면 예외 (스케줄러 계정의 토스 토큰으로 부른다)
+     * 키움 코드별 토스 코드. 키움 코드를 토스 표기로 바꿔(toTossSymbol) 토스 목록에 그 코드가 있을 때만 짝으로 쓴다.
+     * 맞는 게 없는 종목은 결과에 없다 (그 종목은 토스 연동 회원도 키움 실시간으로 받는다).
+     * 토스 코드 하나에 키움 코드가 둘 이상 맞으면 어느 쪽인지 모르니 모두 뺀다. 토스 목록을 받지 못하면 예외 (스케줄러 계정의 토스 토큰으로 부른다)
      */
     private fun matchToss(kiwoomCodes: Collection<String>): Map<String, String> {
         val tossSymbols = runBlocking {
@@ -89,27 +92,30 @@ class UsBrokerSymbolService(
             }
         }.toSet()
 
-        val codes = kiwoomCodes.distinct()
-        val exact = codes.filter { it in tossSymbols }.associateWith { it }
-        // 정확히 맞은 토스 코드는 다른 키움 코드에 다시 주지 않는다 (ABCW 와 ABCw 가 같은 코드를 받지 않게)
-        val byNormalized = (tossSymbols - exact.values.toSet()).groupBy(::normalize)
+        val matched = kiwoomCodes.distinct()
+            .mapNotNull { kiwoom -> toTossSymbol(kiwoom).takeIf { it in tossSymbols }?.let { kiwoom to it } }
+            .groupBy({ (_, toss) -> toss }, { (kiwoom, _) -> kiwoom })
             .filterValues { it.size == 1 }
-            .mapValues { it.value.single() }
-        val normalized = codes.filter { it !in exact }
-            .groupBy(::normalize)
-            .filterValues { it.size == 1 }   // 키움 쪽도 정규화 결과가 하나일 때만
-            .mapNotNull { (key, sameCodes) -> byNormalized[key]?.let { sameCodes.single() to it } }
-            .toMap()
+            .entries.associate { (toss, kiwoom) -> kiwoom.single() to toss }
 
         // 목록은 왔는데 하나도 안 맞으면 (코드 형식이 바뀐 경우 등) 조회 실패로 보고 기존 토스 행을 지우지 않는다
-        return (exact + normalized).also { check(it.isNotEmpty()) { "토스 종목코드와 맞는 종목이 없음" } }
+        return matched.also { check(it.isNotEmpty()) { "토스 종목코드와 맞는 종목이 없음" } }
     }
+
+    /**
+     * 키움 표기 → 토스 표기. 표기만 다른 두 형식만 바꾸고 나머지는 같은 코드로 본다 (2026-11-30 실측: 이 규칙으로 11,039종목)
+     * - 클래스 주식: 소문자 접미 → 점 + 대문자 (BRKb → BRK.B)
+     * - 밑줄형 우선주: _p + 소문자 → 대시 + 대문자 (MS_pa → MS-A)
+     * 기호를 지우고 비교하는 식의 느슨한 맞춤은 하지 않는다 (MS-A 와 MSA 처럼 다른 회사가 같은 값이 된다)
+     */
+    private fun toTossSymbol(kiwoomCode: String): String =
+        PREFERRED_SHARE.matchEntire(kiwoomCode)?.let { "${it.groupValues[1]}-${it.groupValues[2].uppercase()}" }
+            ?: CLASS_SHARE.matchEntire(kiwoomCode)?.let { "${it.groupValues[1]}.${it.groupValues[2].uppercase()}" }
+            ?: kiwoomCode
 
     private fun row(master: UsStockMaster, broker: Broker, symbol: String) =
         UsStockBrokerSymbol(stexTp = master.stexTp, stkCd = master.stkCd, broker = broker, symbol = symbol)
 
     private fun broker(name: String): Broker =
         brokerRepository.findByName(name) ?: error("증권사 정보 없음: $name")
-
-    private fun normalize(code: String): String = code.uppercase().filter { it.isLetterOrDigit() }
 }
