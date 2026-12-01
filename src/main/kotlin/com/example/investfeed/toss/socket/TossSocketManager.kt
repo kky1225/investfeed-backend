@@ -43,22 +43,24 @@ class TossSocketManager(
 
     /**
      * 구독을 [symbols] 로 맞춘다. 연결이 없거나 끊겼으면 새로 연결한다.
-     * [onLost]: 이 연결이 토스 쪽에서 끊겼을 때 (토큰 재발급·서버 배포 등). 일부러 끊은 경우는 부르지 않는다
+     * [onLost]: 이 연결이 토스 쪽에서 끊겼을 때 (토큰 재발급·서버 배포 등). 일부러 끊은 경우는 부르지 않는다.
+     * 연결하지 못하면 false (실패 로그는 connect 가 남긴다)
      */
     fun subscribe(
         loginId: String,
         symbols: Set<String>,
         onTrade: (loginId: String, symbol: String, price: String) -> Unit,
         onLost: (loginId: String) -> Unit,
-    ) = synchronized(lock(loginId)) {
+    ): Boolean = synchronized(lock(loginId)) {
         val connection = connections[loginId]?.takeIf { it.client.isOpen }
             ?: connect(loginId, onTrade, onLost)
-            ?: return
+            ?: return false
         connection.idleSince = null
         if (connection.symbols != symbols) {
             connection.client.declare(symbols)
             connection.symbols = symbols
         }
+        true
     }
 
     /** 화면 구독만 비운다. 연결은 유지하고, 연결이 없으면 새로 만들지 않는다 */

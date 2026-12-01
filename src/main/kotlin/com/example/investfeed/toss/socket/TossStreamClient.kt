@@ -4,8 +4,10 @@ import com.example.investfeed.domain.us.stock.service.UsSessionBaseService
 import com.example.investfeed.domain.us.stock.service.UsBrokerSymbolService
 import com.example.investfeed.kiwoom.config.WebSocketHandler
 import com.example.investfeed.toss.auth.service.TossAuthClient
+import com.example.investfeed.common.util.failure
 import com.fasterxml.jackson.databind.ObjectMapper
 import kotlinx.coroutines.runBlocking
+import mu.KotlinLogging
 import org.springframework.stereotype.Service
 import java.util.concurrent.ConcurrentHashMap
 
@@ -26,6 +28,8 @@ class TossStreamClient(
     private val webSocketHandler: WebSocketHandler,
     private val objectMapper: ObjectMapper,
 ) {
+    private val log = KotlinLogging.logger {}
+
     companion object {
         private const val TRADE_TYPE = "FE"   // 키움 미국주식 실시간 체결가와 같은 형식으로 보낸다
         private const val TRADE_NAME = "미국체결"
@@ -46,10 +50,21 @@ class TossStreamClient(
      * 화면 실시간 등록 (키움 등록 전에 부른다). tickers: 미국 종목 티커.
      * 토스 연동 회원이면 토스 코드와 기준 종가가 있는 종목을 토스로 구독하고, 토스로 받는 티커를 돌려준다.
      * 호출부는 돌려받은 티커만 키움 등록에서 빼고 나머지(토스 코드나 기준 종가가 없는 종목)는 키움으로 받는다.
-     * 미연동 회원이거나 토스 종목코드를 아직 받지 못했으면 빈 집합 (전부 키움)
+     * 미연동 회원이거나 토스 종목코드를 아직 받지 못했으면 빈 집합 (전부 키움).
+     * 토스 쪽이 실패하면(연결·토큰·기준 종가·종목코드 조회) 화면 등록을 막지 않고 빈 집합으로 전부 키움으로 받는다
      */
     fun register(tickers: List<String>): Set<String> {
         val loginId = tossAuthClient.currentLoginIdOrNull() ?: return emptySet()
+        return try {
+            registerToss(loginId, tickers)
+        } catch (e: Exception) {
+            forget(loginId)   // 남은 토스 구독의 체결은 버려지고, 다음 등록이 구독을 덮어쓴다
+            log.failure(e) { "토스 미국 실시간 등록 실패, 키움으로 받음: loginId=$loginId" }
+            emptySet()
+        }
+    }
+
+    private fun registerToss(loginId: String, tickers: List<String>): Set<String> {
         if (!tossAuthClient.hasApiKey(loginId)) return emptySet()
         // 토스 종목코드를 한 번도 받지 못했으면 토스에 보낼 코드를 모르니 미연동 회원처럼 키움으로 받는다
         if (usBrokerSymbolService.tossSymbolsMissing()) {
@@ -75,7 +90,10 @@ class TossStreamClient(
         // 구독 직후 오는 체결부터 새 기준으로 계산하도록 먼저 바꾼다
         closes[loginId] = baseCloses
         tickersBySymbol[loginId] = byToss.entries.associate { (ticker, symbol) -> symbol to ticker }
-        tossSocketManager.subscribe(loginId, byToss.values.toSet(), ::onTrade, ::onLost)
+        if (!tossSocketManager.subscribe(loginId, byToss.values.toSet(), ::onTrade, ::onLost)) {
+            forget(loginId)   // 연결하지 못했으니 전부 키움으로 받는다
+            return emptySet()
+        }
         return byToss.keys
     }
 
@@ -88,15 +106,19 @@ class TossStreamClient(
     }
 
     private fun clear(loginId: String) {
-        closes.remove(loginId)
-        tickersBySymbol.remove(loginId)
+        forget(loginId)
         tossSocketManager.clear(loginId)
     }
 
     private fun onLost(loginId: String) {
+        forget(loginId)
+        webSocketHandler.requestReconnect(setOf(loginId))
+    }
+
+    /** 이 회원의 토스 체결을 화면에 보내지 않게 한다 (onTrade 가 티커를 못 찾아 버린다) */
+    private fun forget(loginId: String) {
         closes.remove(loginId)
         tickersBySymbol.remove(loginId)
-        webSocketHandler.requestReconnect(setOf(loginId))
     }
 
     /** 키움 실시간 체결가(FE)와 같은 모양: 10 현재가, 11 전일대비, 12 등락율, 25 전일대비기호 (부호 포함 문자열) */
