@@ -8,21 +8,8 @@ import org.springframework.data.repository.query.Param
 interface StockDividendRepository : JpaRepository<StockDividend, Long> {
     fun findByStkCdAndDvdnBasDtGreaterThanEqualAndStckDvdnRcdNmNotOrderByDvdnBasDtDesc(stkCd: String, dvdnBasDt: String, stckDvdnRcdNm: String): List<StockDividend>
 
-    /**
-     * 중복 저장 방지용 기존 키 조회.
-     * uk_dividend (stk_cd, dvdn_bas_dt, scrs_itms_kcd) 조합을 "stkCd|dvdnBasDt|scrsItmsKcd" 문자열로 반환한다.
-     */
-    @Query(
-        """
-        SELECT CONCAT(d.stkCd, '|', COALESCE(d.dvdnBasDt, ''), '|', COALESCE(d.scrsItmsKcd, ''))
-        FROM StockDividend d
-        WHERE d.type = :type AND d.dvdnBasDt >= :minDvdnBasDt
-        """
-    )
-    fun findExistingKeysByTypeAndMinDvdnBasDt(
-        @Param("type") type: String,
-        @Param("minDvdnBasDt") minDvdnBasDt: String,
-    ): List<String>
+    /** 적재 때 새 배당과 비교할 기존 배당 (기준일이 보관 기간 안인 것) */
+    fun findByTypeAndDvdnBasDtGreaterThanEqual(type: String, dvdnBasDt: String): List<StockDividend>
 
     /**
      * ETF 분배금은 scrsItmsKcd 없이 (stkCd, dvdnBasDt) 로 유일하므로 stkCd 단위로 일괄 조회.
