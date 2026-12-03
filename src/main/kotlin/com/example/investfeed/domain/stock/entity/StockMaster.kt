@@ -25,6 +25,10 @@ class StockMaster(
     @Column
     val upNm: String? = null, // 업종명
 
+    // 토스 국내 종목 목록에서 채운다 (배당 ISIN → 종목코드). 키움에만 있는 종목은 비어 있다
+    @Column(length = 12)
+    var isin: String? = null,
+
     @Column(nullable = false)
     val updatedAt: LocalDateTime = LocalDateTime.now()
 )

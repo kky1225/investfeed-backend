@@ -7,10 +7,10 @@ import com.example.investfeed.domain.dividend.dto.res.StockDividendRes
 import com.example.investfeed.domain.dividend.entity.StockDividend
 import com.example.investfeed.domain.dividend.repository.StockDividendRepository
 import com.example.investfeed.common.util.failure
+import com.example.investfeed.domain.stock.entity.StockMaster
 import com.example.investfeed.domain.stock.repository.StockMasterRepository
+import com.example.investfeed.domain.stock.service.StockMasterSyncService
 import com.example.investfeed.global.constant.RedisKeyPrefix
-import com.example.investfeed.toss.market.client.TossMarketClient
-import kotlinx.coroutines.runBlocking
 import mu.KotlinLogging
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
@@ -26,13 +26,12 @@ class StockDividendService(
     private val etfDividendClient: EtfDividendClient,
     private val stockDividendRepository: StockDividendRepository,
     private val redisTemplate: RedisTemplate<String, String>,
-    private val tossMarketClient: TossMarketClient,
     private val stockMasterRepository: StockMasterRepository,
+    private val stockMasterSyncService: StockMasterSyncService,
 ) {
     private val log = KotlinLogging.logger {}
 
     companion object {
-        private val TOSS_KR_MARKETS = listOf("KOSPI", "KOSDAQ")
         private const val COMMON_SHARE_KCD = "0101"   // 배당 API 증권종목종류코드: 보통주
     }
 
@@ -51,14 +50,14 @@ class StockDividendService(
 
     /**
      * 결과 요약을 돌려준다 (성공 로그는 SchedulerLogService.execute 가 남김).
-     * 토스 국내 전체 종목 목록을 받지 못하면 예외로 그날 적재를 하지 않는다 (다음 날 6년치를 다시 받으므로 하루 늦어질 뿐이다).
+     * 배당 ISIN 은 종목 마스터의 ISIN 으로 종목코드로 바꾼다 (마스터에 ISIN 이 없을 때만 토스를 부른다, [stockMasters]).
      * 배당 API 페이지를 전부 받은 뒤 저장하므로, 페이지가 하나라도 실패해도 그날은 저장하지 않는다.
      * 토스 키는 SecurityContext 의 계정 것을 쓴다 (스케줄러 계정)
      */
     fun collectDailyDividends(): String {
         val today = today()
         val minDvdnBasDt = minDvdnBasDt()
-        val codes = StockCodeResolver(tossCodesByIsin(), stockMasterRepository.findAllStkCds().toSet())
+        val codes = StockCodeResolver(stockMasters())
         val existing = stockDividendRepository
             .findByTypeAndDvdnBasDtGreaterThanEqual(TYPE_STOCK, minDvdnBasDt)
             .associateBy { keyOf(it.stkCd, it.dvdnBasDt, it.scrsItmsKcd) }
@@ -78,40 +77,38 @@ class StockDividendService(
             pageNo++
         }
 
-        // 목록은 왔는데 배당 ISIN 과 하나도 안 맞으면 목록 형식이 바뀐 것으로 보고 저장하지 않는다 (전체 페이지를 받은 뒤 판정)
-        check(recentItems.isEmpty() || recentItems.any { codes.inToss(it.isinCd) }) { "토스 국내 종목 목록이 배당 ISIN 과 하나도 맞지 않음" }
+        // 마스터 ISIN 이 배당 ISIN 과 하나도 안 맞으면 ISIN 이 잘못 채워진 것으로 보고 저장하지 않는다 (전체 페이지를 받은 뒤 판정)
+        check(recentItems.isEmpty() || recentItems.any { codes.hasIsin(it.isinCd) }) { "종목 마스터 ISIN 이 배당 ISIN 과 하나도 맞지 않음" }
         val result = saveStockItems(recentItems, today, existing, codes)
 
-        return "${totalPages}페이지 조회, 새로 ${result.inserted}건 저장, ${result.updated}건 갱신, 토스 목록에 없어 제외 ${codes.excludedCount}종목"
+        return "${totalPages}페이지 조회, 새로 ${result.inserted}건 저장, ${result.updated}건 갱신, ISIN 이 맞지 않아 제외 ${codes.excludedCount}종목"
     }
 
-    /** 토스 국내 전체 종목의 ISIN → 종목코드. 한 시장이라도 실패하거나 비어 오면 예외 (그 시장 배당이 전부 빠지지 않게) */
-    private fun tossCodesByIsin(): Map<String, String> = runBlocking {
-        TOSS_KR_MARKETS.flatMap { market ->
-            val pairs = tossMarketClient.listedStocks(market).result.orEmpty()
-                .mapNotNull { s -> s.isinCode?.takeIf { it.isNotBlank() }?.let { isin -> s.symbol?.takeIf { it.isNotBlank() }?.let { isin to it } } }
-            check(pairs.isNotEmpty()) { "토스 국내 전체 종목 목록이 비어 있음: market=$market" }
-            pairs
-        }.toMap()
+    /**
+     * 국내 종목 마스터 (ISIN 은 05:00 마스터 작업이 채움). ISIN 이 한 건도 없으면(처음 적용했거나 새벽·기동 시 조회가 모두 실패)
+     * 토스 목록으로 먼저 채운다. 채우지 못하면 예외로 그날 적재를 하지 않는다 (다음 날 6년치를 다시 받으므로 하루 늦어질 뿐이다)
+     */
+    private fun stockMasters(): List<StockMaster> {
+        if (!stockMasterRepository.existsByIsinIsNotNull()) stockMasterSyncService.refreshIsins()
+        return stockMasterRepository.findAll()
     }
 
     /**
      * 배당 ISIN → 서비스 종목코드(키움). ISIN 을 잘라 쓰면 구형 우선주(KR7005931001 → 005931, 실제 005935)와
-     * 해외기업 KDR(KR8...)이 틀리므로 토스 목록으로 찾는다. 국내는 토스와 키움 종목코드가 같다.
-     * 토스 목록에 없으면 보통주만 ISIN 가운데 6자리를 쓰고, 그 코드가 키움 종목 마스터에 있을 때만 쓴다 (나머지는 저장하지 않음)
+     * 해외기업 KDR(KR8...)이 틀리므로 마스터의 ISIN(토스 목록에서 채운 값)으로 찾는다.
+     * 마스터 ISIN 과 맞지 않으면 보통주만 ISIN 가운데 6자리를 쓰고, 그 코드가 마스터에 있을 때만 쓴다 (나머지는 저장하지 않음)
      */
-    private class StockCodeResolver(
-        private val tossCodes: Map<String, String>,
-        private val masterCodes: Set<String>,
-    ) {
+    private class StockCodeResolver(masters: List<StockMaster>) {
+        private val codesByIsin = masters.mapNotNull { m -> m.isin?.let { it to m.stkCd } }.toMap()
+        private val masterCodes = masters.map { it.stkCd }.toSet()
         private val excluded = mutableSetOf<String>()
         val excludedCount: Int get() = excluded.size
 
-        fun inToss(isinCd: String?): Boolean = isinCd != null && isinCd in tossCodes
+        fun hasIsin(isinCd: String?): Boolean = isinCd != null && isinCd in codesByIsin
 
         fun resolve(item: DividendApiItem): String? {
             val isinCd = item.isinCd?.takeIf { it.isNotBlank() } ?: return null
-            tossCodes[isinCd]?.let { return it }
+            codesByIsin[isinCd]?.let { return it }
             val fallback = isinCd.takeIf { item.scrsItmsKcd == COMMON_SHARE_KCD && it.length >= 9 }
                 ?.substring(3, 9)
                 ?.takeIf { it in masterCodes }
