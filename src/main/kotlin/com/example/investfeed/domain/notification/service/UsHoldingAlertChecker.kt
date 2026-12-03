@@ -9,6 +9,7 @@ import com.example.investfeed.domain.holding.repository.BrokerRepository
 import com.example.investfeed.domain.notification.entity.AssetType
 import com.example.investfeed.domain.notification.entity.Direction
 import com.example.investfeed.domain.us.stock.repository.UsStockMasterRepository
+import com.example.investfeed.domain.us.stock.service.UsEtfService
 import com.example.investfeed.domain.us.stock.service.UsSessionBaseService
 import com.example.investfeed.kiwoom.us.stock.client.UsStockClient
 import com.example.investfeed.kiwoom.us.stock.dto.req.KiwoomUsStockInfoReq
@@ -30,6 +31,7 @@ class UsHoldingAlertChecker(
     private val usStockMasterRepository: UsStockMasterRepository,
     private val usMarketCalendarService: UsMarketCalendarService,
     private val usSessionBaseService: UsSessionBaseService,
+    private val usEtfService: UsEtfService,
     private val brokerRepository: BrokerRepository,
     private val memberApiKeyRepository: MemberApiKeyRepository,
     private val judge: PriceAlertJudge,
@@ -52,11 +54,16 @@ class UsHoldingAlertChecker(
         val usDate = ny.toLocalDate()
         val nyTime = ny.toLocalTime()
         val regular = usMarketCalendarService.isUsTradingDay(usDate) && !nyTime.isBefore(US_OPEN_ET) && !nyTime.isAfter(usMarketCalendarService.closeTimeEt(usDate))
-        if (regular) checkRegular(usHoldings, hits, usDate) else checkExtSession(usHoldings, hits, now)
+        val etfTickers = usEtfService.etfTickers(usHoldings.map { it.stkCd.removeSuffix(US_SUFFIX) })
+        if (regular) checkRegular(usHoldings, etfTickers, hits, usDate) else checkExtSession(usHoldings, etfTickers, hits, now)
     }
 
+    /** 알림 이름은 목록 규칙을 따른다: 미국 ETF 는 티커, 그 밖은 보유 표에 저장된 이름 */
+    private fun alertName(h: MemberHolding, etfTickers: Set<String>): String =
+        usEtfService.displayName(h.stkCd.removeSuffix(US_SUFFIX), h.stkNm, etfTickers) ?: h.stkNm
+
     /** 정규장: 전일 종가(키움 base_close_pric) 대비 당일 고가·저가 */
-    private fun checkRegular(usHoldings: List<MemberHolding>, hits: MutableList<HoldingAlertHit>, usDate: LocalDate) {
+    private fun checkRegular(usHoldings: List<MemberHolding>, etfTickers: Set<String>, hits: MutableList<HoldingAlertHit>, usDate: LocalDate) {
         val byTicker = usHoldings.groupBy { it.stkCd.removeSuffix(US_SUFFIX) }
         val stexByTicker = stexByTicker(byTicker.keys)
         val todayUs = usDate.format(YYYYMMDD)
@@ -75,7 +82,7 @@ class UsHoldingAlertChecker(
             val link = "/us-stock/detail/$stexTp/$ticker"
 
             holders.filter { seen.add(it.memberId to it.stkCd) }.forEach { h ->
-                val t = AlertTarget(h.memberId, AssetType.STOCK, h.stkCd, h.stkNm, link, held = true, curRate = curRate, curPrice = curPrice)
+                val t = AlertTarget(h.memberId, AssetType.STOCK, h.stkCd, alertName(h, etfTickers), link, held = true, curRate = curRate, curPrice = curPrice)
                 if (maxUpRt > 0) judge.judge(t, Direction.UP, maxUpRt, US_STOCK_THRESHOLDS, hits, usDate)
                 if (maxDownRt < 0) judge.judge(t, Direction.DOWN, maxDownRt, US_STOCK_THRESHOLDS, hits, usDate)
                 if (res.wk52_hgst_pric_dt == todayUs) judge.judge(t, Direction.HIGH_52W, high, PriceAlertJudge.SINGLE, hits, usDate)
@@ -91,7 +98,7 @@ class UsHoldingAlertChecker(
      *   직전 정규장 종가가 되고, 애프터·데이마켓에는 그 전날 종가로 남아 있다 (10-29 실측: 데이마켓 101.08 → 프리마켓 107.35)
      * 장외에서 보낸 알림도 다음 정규장에서 다시 보낸다 — 중복 방지는 AlertSession.EXT 로 따로 센다
      */
-    private fun checkExtSession(usHoldings: List<MemberHolding>, hits: MutableList<HoldingAlertHit>, now: LocalDateTime) {
+    private fun checkExtSession(usHoldings: List<MemberHolding>, etfTickers: Set<String>, hits: MutableList<HoldingAlertHit>, now: LocalDateTime) {
         val holdingsByMember = usHoldings.groupBy { it.memberId }
         val tossBases = tossBases(holdingsByMember)
         val kiwoomMembers = if (isPreMarket(now)) holdingsByMember.keys - tossBases.keys else emptySet()
@@ -105,7 +112,7 @@ class UsHoldingAlertChecker(
             holdingsByMember.getValue(memberId).distinctBy { it.stkCd }.forEach { h ->
                 val close = base.closes[h.stkCd.removeSuffix(US_SUFFIX)] ?: return@forEach
                 val (stexTp, res) = quotes[h.stkCd.removeSuffix(US_SUFFIX)] ?: return@forEach
-                judgeExt(h, stexTp, close, price(res.cur_prc) ?: return@forEach, base.baseDate, base.session, hits)
+                judgeExt(h, alertName(h, etfTickers), stexTp, close, price(res.cur_prc) ?: return@forEach, base.baseDate, base.session, hits)
             }
         }
 
@@ -115,12 +122,12 @@ class UsHoldingAlertChecker(
             val (stexTp, res) = quotes[h.stkCd.removeSuffix(US_SUFFIX)] ?: return@forEach
             if (price(res.open_pric) != null) return@forEach   // 당일 시가가 남아 있으면 아직 거래일을 안 넘긴 것 → base_close_pric 이 직전 정규장 종가가 아니다
             val close = price(res.base_close_pric) ?: return@forEach
-            judgeExt(h, stexTp, close, price(res.cur_prc) ?: return@forEach, baseDate, UsSessionBaseService.ExtSession.PRE, hits)
+            judgeExt(h, alertName(h, etfTickers), stexTp, close, price(res.cur_prc) ?: return@forEach, baseDate, UsSessionBaseService.ExtSession.PRE, hits)
         }
     }
 
     private fun judgeExt(
-        h: MemberHolding, stexTp: String, close: Double, curPrice: Double,
+        h: MemberHolding, name: String, stexTp: String, close: Double, curPrice: Double,
         baseDate: LocalDate, session: UsSessionBaseService.ExtSession, hits: MutableList<HoldingAlertHit>,
     ) {
         val ticker = h.stkCd.removeSuffix(US_SUFFIX)
@@ -130,7 +137,7 @@ class UsHoldingAlertChecker(
             rate < 0 -> Direction.DOWN
             else -> return
         }
-        val t = AlertTarget(h.memberId, AssetType.STOCK, h.stkCd, h.stkNm, "/us-stock/detail/$stexTp/$ticker", held = true, curRate = rate, curPrice = curPrice)
+        val t = AlertTarget(h.memberId, AssetType.STOCK, h.stkCd, name, "/us-stock/detail/$stexTp/$ticker", held = true, curRate = rate, curPrice = curPrice)
         judge.judge(t, direction, rate, US_STOCK_THRESHOLDS, hits, baseDate, session)
     }
 

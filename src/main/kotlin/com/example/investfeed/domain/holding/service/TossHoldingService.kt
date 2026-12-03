@@ -110,20 +110,24 @@ class TossHoldingService(
         var totEvltAmt = 0L
         var totPurAmt = 0L
         var totEvltPl = 0L
+        // 보유 표에는 토스 원래 이름을 저장한다 (HoldingSyncScheduler 와 같은 값). ETF 티커 표기는 응답에만
+        val savedNames = mutableMapOf<String, String>()
 
         val holdingList = items.mapNotNull { item ->
             val isUs = TossSymbolMapper.isUs(item.marketCountry)
             val symbol = item.symbol?.let { if (isUs) usTickers[it] ?: it else it } ?: return@mapNotNull null
             val stkCd = TossSymbolMapper.toStkCd(symbol, item.marketCountry)
+            val name = item.name ?: symbol
             val v = evaluate(item, usdKrwRate)
 
             totEvltAmt += v.evltAmt
             totPurAmt += v.purAmt
             totEvltPl += v.evltPl
+            savedNames[stkCd] = name
 
             HoldingItem(
                 stkCd = stkCd,
-                stkNm = (if (isUs) usEtfService.displayName(symbol, item.name, etfTickers) else item.name) ?: symbol,
+                stkNm = if (isUs) usEtfService.displayName(symbol, name, etfTickers) ?: name else name,
                 curPrc = v.curPrc.toString(),
                 purPric = v.purPric.toString(),
                 purAmt = v.purAmt.toString(),
@@ -153,7 +157,7 @@ class TossHoldingService(
 
         memberHoldingSyncService.sync(
             memberId = memberId,
-            holdings = holdingListWithPossRt.map { it.stkCd to it.stkNm },
+            holdings = holdingListWithPossRt.map { it.stkCd to savedNames.getValue(it.stkCd) },
             broker = tossBroker
         )
 
