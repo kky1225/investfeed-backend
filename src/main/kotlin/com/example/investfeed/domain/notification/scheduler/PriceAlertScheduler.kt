@@ -11,6 +11,7 @@ import com.example.investfeed.domain.holding.entity.MemberHolding
 import com.example.investfeed.domain.holding.repository.MemberHoldingRepository
 import com.example.investfeed.domain.watchlist.repository.WatchlistGroupRepository
 import com.example.investfeed.domain.watchlist.repository.WatchlistItemRepository
+import com.example.investfeed.domain.watchlist.entity.WatchlistItem
 import com.example.investfeed.domain.notification.entity.AssetType
 import com.example.investfeed.domain.notification.entity.Direction
 import com.example.investfeed.domain.notification.entity.PriceTargetDirection
@@ -21,6 +22,7 @@ import com.example.investfeed.domain.notification.service.AlertExclusionService
 import com.example.investfeed.domain.notification.service.AlertTarget
 import com.example.investfeed.domain.notification.service.NotificationService
 import com.example.investfeed.domain.notification.service.PriceAlertJudge
+import com.example.investfeed.domain.notification.service.UsAlertAsset
 import com.example.investfeed.domain.notification.service.UsHoldingAlertChecker
 import com.example.investfeed.domain.notification.service.UsPriceTargetChecker
 import com.example.investfeed.global.holiday.HolidayService
@@ -87,6 +89,28 @@ class PriceAlertScheduler(
         return all to held
     }
 
+    /** 주식 관심종목 (회원 id, 항목). 알림 제외 회원은 뺀다. 국내는 stexTp 가 null, 미국은 거래소(ND/NY/NA) */
+    private fun stockWatchlist(excluded: Set<Long>): List<Pair<Long, WatchlistItem>> {
+        val groups = watchlistGroupRepository.findAll().filterNot { it.memberId in excluded }
+        if (groups.isEmpty()) return emptyList()
+        val groupToMember = groups.associate { it.id to it.memberId }
+        return watchlistItemRepository.findByGroupIdIn(groups.map { it.id })
+            .mapNotNull { item -> groupToMember[item.groupId]?.let { it to item } }
+    }
+
+    /**
+     * 미국 알림 대상: 보유 종목 + 보유하지 않은 관심종목 (2026-12-04, 관심종목 추가).
+     * 관심종목 코드도 보유 표처럼 "티커_US" 로 맞춰, 보유이면서 관심인 종목은 보유 한 건으로 합친다 (국내·코인과 같음)
+     */
+    private fun usAlertAssets(holdings: List<MemberHolding>, excluded: Set<Long>): List<UsAlertAsset> {
+        val held = holdings.filter { it.stkCd.endsWith(UsHoldingAlertChecker.US_SUFFIX) }
+            .map { UsAlertAsset(it.memberId, it.stkCd, it.stkNm, held = true) }
+        val watched = stockWatchlist(excluded)
+            .filter { (_, item) -> item.stexTp != null }
+            .map { (memberId, item) -> UsAlertAsset(memberId, item.stkCd + UsHoldingAlertChecker.US_SUFFIX, item.stkNm, held = false) }
+        return (held + watched).distinctBy { it.memberId to it.code }
+    }
+
     @Scheduled(cron = SchedulerCron.PRICE_ALERT, scheduler = "fastScheduler")
     fun checkPriceAlerts() {
         schedulerLogService.execute(SchedulerName.PriceAlertScheduler) {
@@ -121,9 +145,9 @@ class PriceAlertScheduler(
             }
 
             try {
-                usHoldingAlertChecker.check(holdings.filter { it.stkCd.endsWith(UsHoldingAlertChecker.US_SUFFIX) }, holdingHits, now)
+                usHoldingAlertChecker.check(usAlertAssets(holdings, excluded), holdingHits, now)
             } catch (e: Exception) {
-                log.failure(e) { "미국 주식 보유 알림 체크 실패" }
+                log.failure(e) { "미국 주식 가격 알림 체크 실패" }
             }
 
             try {
@@ -176,10 +200,10 @@ class PriceAlertScheduler(
             return emptyMap()
         }
 
-        val groups = watchlistGroupRepository.findAll().filterNot { it.memberId in excluded }
-        val groupToMember = groups.associate { it.id to it.memberId }
-        val watchlist = if (groups.isEmpty()) emptyList() else watchlistItemRepository.findByGroupIdIn(groups.map { it.id })
-            .mapNotNull { item -> groupToMember[item.groupId]?.let { MemberAsset(it, item.stkCd, item.stkNm) } }
+        // 국내 관심종목만 (미국은 usAlertAssets → UsHoldingAlertChecker)
+        val watchlist = stockWatchlist(excluded)
+            .filter { (_, item) -> item.stexTp == null }
+            .map { (memberId, item) -> MemberAsset(memberId, item.stkCd, item.stkNm) }
         val (memberStocks, heldKeys) = targets(watchlist, krHoldings)
         if (memberStocks.isEmpty()) return emptyMap()
 
