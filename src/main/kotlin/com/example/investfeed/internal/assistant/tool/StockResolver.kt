@@ -162,7 +162,7 @@ class StockResolver(
         return 2.0 * hit / total
     }
 
-    /** 미국 종목 표기: 목록은 ETF 만 티커, 상세형은 title (기존 웹 화면과 같은 규칙) */
+    /** 미국 종목 표기: 목록(name)은 ETF 만 티커, 카드 제목(title)은 풀네임 (웹 목록·상세 화면과 같은 규칙) */
     private fun us(m: UsStockMaster): ResolvedStock {
         val fullName = m.stkNm ?: m.stkEnm ?: m.stkCd
         val etf = m.isEtf == "Y"

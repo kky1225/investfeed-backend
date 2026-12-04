@@ -33,12 +33,11 @@ data class ResolvedStock(
     val fullName: String = name,  // 미국만 의미 있음 — 종목 마스터 이름 (ETF 도 풀네임)
     val etf: Boolean = false,
 ) {
-    /** 상세형 표기 — 미국 종목 상세 페이지 제목과 같은 규칙 (ETF: 티커 (풀네임), 개별주: 이름 (티커)). 국내·코인은 이름 그대로 */
-    val title: String get() = when {
-        market != StockMarket.US -> name
-        etf -> "$code ($fullName)"
-        else -> "$name ($code)"
-    }
+    /**
+     * 카드 제목 — 미국 종목 상세 페이지 제목과 같은 규칙: 이름만 (ETF 도 풀네임). 티커는 화면이 제목 옆 회색 칸으로 따로 그린다 (2026-12-04).
+     * 국내·코인은 이름 그대로 (fullName 기본값이 name)
+     */
+    val title: String get() = fullName
 
     val link: String get() = when (market) {
         StockMarket.KR -> "/stock/detail/$code"

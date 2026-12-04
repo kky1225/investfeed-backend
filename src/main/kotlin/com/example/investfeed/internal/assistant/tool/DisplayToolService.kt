@@ -123,7 +123,7 @@ class DisplayToolService(
     data class HoldingCard(
         val asOf: LocalDateTime, val code: String, val name: String, val market: StockMarket, val link: String, val currency: String,
         val curPrc: Double?, val dayRate: Double?, val dayChange: Double?, val brokers: List<HoldingCardBroker>,
-        val title: String = name,   // 카드 제목(상세형)
+        val title: String = name,   // 카드 제목(상세형) — 미국은 풀네임, 티커는 화면이 옆 칸으로
     )
 
     fun myHolding(member: Member, stockQuery: String): CardRef {

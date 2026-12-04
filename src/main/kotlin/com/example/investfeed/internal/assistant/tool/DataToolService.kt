@@ -237,7 +237,7 @@ class DataToolService(
         val code: String, val name: String, val market: StockMarket, val link: String, val currency: String,
         val price: Double, val changeRate: Double?, val changeAmount: Double?, val volume: Double?,
         val high: Double?, val low: Double?, val high52w: Double?, val low52w: Double?,
-        val title: String = name,   // 카드 제목(상세형). 비교 표는 name(목록형)
+        val title: String = name,   // 카드 제목(상세형) — 1종목 제목·비교 블록 제목 모두. 미국은 풀네임, 티커는 화면이 옆 칸으로
         val basis: String? = null,  // 기준 표기 "10/15(수) 종가"·"10/17(금) 장중"·"현지 10/15(수) 종가". 코인 실시간은 null
         val session: SessionQuote? = null,  // 미국 데이·프리·애프터마켓 등락률 (토스 연동 회원만). 없으면 키움 값만 보인다
         val profile: StockProfile? = null,  // 종목 기본 정보 (현재 시세만. 날짜 지정 시세·코인은 null)
