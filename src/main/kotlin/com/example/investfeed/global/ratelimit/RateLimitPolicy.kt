@@ -28,7 +28,7 @@ class RateLimitPolicy(
     }
 
     private fun kiwoomIntervalMs(request: ClientRequest): Long =
-        if (request.headers().getFirst("api-id") == KIWOOM_HOLDING_API_ID) props.kiwoomHoldingIntervalMs else props.kiwoomIntervalMs
+        if (request.headers().getFirst("api-id") in KIWOOM_ACCOUNT_API_IDS) props.kiwoomAccountIntervalMs else props.kiwoomIntervalMs
 
     private fun kiwoomRules(host: String, authHash: Int, request: ClientRequest, intervalMs: Long): List<RateLimitRule> {
         val apiId = request.headers().getFirst("api-id") ?: request.url().path
@@ -58,7 +58,12 @@ class RateLimitPolicy(
     companion object {
         private const val KIWOOM_HOST = "api.kiwoom.com"
         private const val KIWOOM_MOCK_HOST = "mockapi.kiwoom.com"
-        private const val KIWOOM_HOLDING_API_ID = "kt00018"
+        // 국내주식 계좌 TR: 2026-11-12 18시부터 TR당 초당 1회 (키움 공지). 쓰지 않는 TR 도 공지 목록대로 둔다
+        private val KIWOOM_ACCOUNT_API_IDS = setOf(
+            "kt00001", "kt00002", "kt00003", "kt00004", "kt00005", "kt00007", "kt00008", "kt00009", "kt00013",
+            "kt00015", "kt00016", "kt00017", "kt00018",
+            "kt50020", "kt50021", "kt50030", "kt50031", "kt50032", "kt50075",
+        )
         private const val FRED_HOST = "api.stlouisfed.org"
         private const val UPBIT_HOST = "api.upbit.com"
         private const val TOSS_HOST = "openapi.tossinvest.com"
