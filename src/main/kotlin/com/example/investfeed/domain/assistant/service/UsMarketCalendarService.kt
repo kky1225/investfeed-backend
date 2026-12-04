@@ -25,7 +25,7 @@ class UsMarketCalendarService(
         private val YYYYMMDD: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyyMMdd")
         private const val PRE_OPEN_MIN = 4 * 60          // 프리마켓 04:00 ET
         private const val REGULAR_OPEN_MIN = 9 * 60 + 30 // 정규장 09:30 ET
-        private const val DAY_MARKET_MIN = 20 * 60       // 애프터마켓 끝(20:00 ET)부터 주간거래
+        private const val DAY_MARKET_MIN = 20 * 60 + 30  // 주간거래 시작 20:30 ET (20:00~20:30 은 거래정지, 2026-12-07~)
     }
 
     enum class UsSession(val label: String) { DAY("데이마켓"), PRE("프리마켓"), REGULAR("정규장"), AFTER("애프터마켓") }
@@ -64,26 +64,33 @@ class UsMarketCalendarService(
 
     /**
      * 키움 미국 체결 시각(cntr_tm yyyyMMddHHmmss, bus_dt yyyyMMdd)으로 장구분·현지 거래일을 정해 카드 기준 문구를 만든다. 예: "10/19(월) 데이마켓". 시각은 표기하지 않는다 (2026-10-20, 장구분만).
-     * 키움은 주간거래를 직전 영업일에 이어 24시를 넘긴 시각으로 준다 → 20:00 이후(24시 넘김 포함)는 다음 미국 거래일의 주간거래.
+     * 키움 영업일자(bus_dt)는 주간거래 시작(20:30 ET)에 다음 영업일로 넘어간다 (2026-12-07 공지, 이전엔 04:00 ET).
+     * 그래서 주간거래 체결은 시각 표기(20:30 이후·24시 넘김·자정 이후)와 상관없이 bus_dt 가 곧 그 거래일이다.
      * 시각을 못 읽으면 null (호출부가 달력 기준 문구로 대신한다)
      */
     fun tickBasis(cntrTm: String?, busDt: String?): String? =
         tickSession(cntrTm, busDt)?.let { (date, session) -> "${TemplateFormat.monthDay(date)} ${session.label}" }
 
-    /** 최근 체결이 속한 현지 거래일과 장구분 (데이마켓은 다음 미국 거래일). 시각을 못 읽으면 null */
+    /** 최근 체결이 속한 현지 거래일과 장구분 (데이마켓은 bus_dt, 없으면 체결 시각 기준 다음 거래일). 날짜·시각을 못 읽으면 null */
     fun tickSession(cntrTm: String?, busDt: String?): Pair<LocalDate, UsSession>? {
         val t = cntrTm?.takeIf { it.length >= 12 } ?: return null
-        val bus = runCatching { LocalDate.parse(busDt?.takeIf { it.length == 8 } ?: t.take(8), YYYYMMDD) }.getOrNull() ?: return null
+        // bus_dt 가 8자리인데 날짜가 아니면 기존처럼 null (달력 기준 문구). 체결 날짜는 bus_dt 가 없을 때만 읽는다
+        val busDate = busDt?.takeIf { it.length == 8 }?.let { runCatching { LocalDate.parse(it, YYYYMMDD) }.getOrNull() ?: return null }
+        val tickDate by lazy { runCatching { LocalDate.parse(t.take(8), YYYYMMDD) }.getOrNull() }
         val hh = t.substring(8, 10).toIntOrNull() ?: return null
         val mm = t.substring(10, 12).toIntOrNull() ?: return null
-        val minutes = hh * 60 + mm
+        val minutes = hh * 60 + mm   // 24시를 넘긴 표기(예: 2406)면 24*60 이상
+        if (minutes >= DAY_MARKET_MIN || minutes < PRE_OPEN_MIN) {
+            // 주간거래. bus_dt 가 없으면 체결 날짜로 정한다: 20:30 이후·24시 넘김은 다음 거래일, 자정 이후는 그날
+            val date = busDate ?: tickDate?.let { if (minutes >= DAY_MARKET_MIN) nextUsTradingDay(it) else it } ?: return null
+            return date to UsSession.DAY
+        }
+        val bus = busDate ?: tickDate ?: return null
         val close = closeTimeEt(bus).let { it.hour * 60 + it.minute }
         return when {
-            minutes >= DAY_MARKET_MIN -> nextUsTradingDay(bus) to UsSession.DAY
-            minutes >= close -> bus to UsSession.AFTER
+            minutes >= close -> bus to UsSession.AFTER   // 20:00~20:30 거래정지 중 체결은 없지만 들어오면 애프터로 본다
             minutes >= REGULAR_OPEN_MIN -> bus to UsSession.REGULAR
-            minutes >= PRE_OPEN_MIN -> bus to UsSession.PRE
-            else -> bus to UsSession.DAY   // 24시를 넘기지 않고 자정 이후로 오면 영업일이 이미 넘어간 것으로 본다 (실측 사례 없음)
+            else -> bus to UsSession.PRE
         }
     }
 
