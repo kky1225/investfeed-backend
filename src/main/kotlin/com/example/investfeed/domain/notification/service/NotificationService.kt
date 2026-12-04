@@ -2,8 +2,16 @@ package com.example.investfeed.domain.notification.service
 
 import com.example.investfeed.domain.goal.entity.GoalType
 import com.example.investfeed.domain.notification.config.NotificationWebSocketHandler
+import com.example.investfeed.domain.notification.dto.req.NotificationListReq
+import com.example.investfeed.domain.notification.dto.req.NotificationPeriod
+import com.example.investfeed.domain.notification.dto.res.NotificationPageRes
 import com.example.investfeed.domain.notification.dto.res.NotificationRes
 import com.example.investfeed.domain.notification.entity.*
+import jakarta.persistence.criteria.Predicate
+import org.springframework.data.domain.Sort
+import org.springframework.data.jpa.domain.Specification
+import org.springframework.data.repository.query.FluentQuery
+import java.time.LocalDateTime
 import com.example.investfeed.domain.notification.repository.PriceTargetRepository
 import com.example.investfeed.domain.notification.repository.NotificationAlertLogRepository
 import com.example.investfeed.domain.notification.repository.NotificationRepository
@@ -25,16 +33,62 @@ class NotificationService(
 ) {
     private val log = KotlinLogging.logger {}
 
-    /** includePrivate: 목표·리밸런싱 알림의 숫자까지 담을지 (2차 인증 경로에서만 true) */
-    fun getNotifications(memberId: Long, assetType: AssetType? = null, includePrivate: Boolean = false): List<NotificationRes> {
-        val notifications = if (assetType != null) {
-            notificationRepository.findByMemberIdAndAssetTypeOrderByCreatedAtDesc(memberId, assetType)
-        } else {
-            notificationRepository.findByMemberIdOrderByCreatedAtDesc(memberId)
-        }
-        val links = linkResolver.links(notifications)
-        return notifications.map { NotificationRes.from(it, links[it.id], includePrivate) }
+    companion object {
+        const val MAX_PAGE_SIZE = 50
     }
+
+    /**
+     * 조건에 맞는 알림을 최신순(id 내림차순)으로 limit 건씩 준다. after 가 있으면 그보다 새로운 알림을 개수 제한 없이 전부 준다.
+     * includePrivate: 목표·리밸런싱 알림의 숫자까지 담을지 (2차 인증 경로에서만 true)
+     */
+    fun getNotifications(memberId: Long, req: NotificationListReq, includePrivate: Boolean = false): NotificationPageRes {
+        val spec = listSpec(memberId, req)
+        val newestFirst = Sort.by(Sort.Direction.DESC, "id")
+        val (rows, hasMore) = if (req.after != null) {
+            notificationRepository.findAll(spec, newestFirst) to false
+        } else {
+            val size = req.limit.coerceIn(1, MAX_PAGE_SIZE)
+            // 한 건 더 받아 다음 묶음이 있는지 본다 (Page 의 count 쿼리 없이)
+            val fetched: List<Notification> = notificationRepository.findBy(spec) { q: FluentQuery.FetchableFluentQuery<Notification> ->
+                q.sortBy(newestFirst).limit(size + 1).all()
+            }
+            fetched.take(size) to (fetched.size > size)
+        }
+        val links = linkResolver.links(rows)
+        return NotificationPageRes(
+            items = rows.map { NotificationRes.from(it, links[it.id], includePrivate) },
+            nextCursor = if (hasMore) rows.last().id else null,
+        )
+    }
+
+    private fun listSpec(memberId: Long, req: NotificationListReq) = Specification<Notification> { root, _, cb ->
+        val predicates = mutableListOf<Predicate>(cb.equal(root.get<Long>("memberId"), memberId))
+        req.assetType?.let { predicates.add(cb.equal(root.get<AssetType>("assetType"), it)) }
+        req.types?.takeIf { it.isNotEmpty() }?.let { predicates.add(root.get<NotificationType>("type").`in`(it)) }
+        req.period?.let { predicates.add(cb.greaterThanOrEqualTo(root.get("createdAt"), periodStart(it))) }
+        req.keyword?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            predicates.add(cb.like(cb.lower(root.get("assetName")), "%${escapeLike(it.lowercase())}%", '\\'))
+        }
+        if (req.unreadOnly) predicates.add(cb.isFalse(root.get("isRead")))
+        if (req.after != null) {
+            predicates.add(cb.greaterThan(root.get("id"), req.after))
+        } else if (req.before != null) {
+            predicates.add(cb.lessThan(root.get("id"), req.before))
+        }
+        cb.and(*predicates.toTypedArray())
+    }
+
+    private fun periodStart(period: NotificationPeriod): LocalDateTime {
+        val now = LocalDateTime.now()
+        return when (period) {
+            NotificationPeriod.TODAY -> now.toLocalDate().atStartOfDay()
+            NotificationPeriod.WEEK -> now.minusDays(7)
+            NotificationPeriod.MONTH -> now.minusDays(30)
+        }
+    }
+
+    /** 검색어의 % _ \ 를 글자 그대로 찾도록 감싼다 */
+    private fun escapeLike(s: String) = s.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
     fun getUnreadCount(memberId: Long): Int {
         return notificationRepository.countByMemberIdAndIsReadFalse(memberId)

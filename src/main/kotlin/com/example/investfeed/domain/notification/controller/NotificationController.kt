@@ -5,7 +5,7 @@ import com.example.investfeed.domain.notification.dto.req.NotificationListReq
 import com.example.investfeed.domain.notification.dto.req.NotificationSettingReq
 import com.example.investfeed.domain.notification.dto.req.PriceTargetCreateReq
 import com.example.investfeed.domain.notification.dto.req.PriceTargetUpdateReq
-import com.example.investfeed.domain.notification.dto.res.NotificationRes
+import com.example.investfeed.domain.notification.dto.res.NotificationPageRes
 import com.example.investfeed.domain.notification.dto.res.NotificationSettingRes
 import com.example.investfeed.domain.notification.dto.res.PriceTargetRes
 import com.example.investfeed.domain.notification.service.NotificationService
@@ -36,12 +36,12 @@ class NotificationController(
     fun getNotifications(
         @AuthenticationPrincipal user: CustomUserDetails,
         req: NotificationListReq
-    ): ResponseEntity<ApiResponse<List<NotificationRes>>> {
+    ): ResponseEntity<ApiResponse<NotificationPageRes>> {
         return ResponseEntity(
             ApiResponse(
                 code = ResponseCode.NOTIFICATION_LIST.code,
                 message = ResponseCode.NOTIFICATION_LIST.message,
-                result = notificationService.getNotifications(user.member.id, req.assetType)
+                result = notificationService.getNotifications(user.member.id, req)
             ), HttpStatus.OK
         )
     }
@@ -52,12 +52,12 @@ class NotificationController(
     fun getSecureNotifications(
         @AuthenticationPrincipal user: CustomUserDetails,
         req: NotificationListReq
-    ): ResponseEntity<ApiResponse<List<NotificationRes>>> {
+    ): ResponseEntity<ApiResponse<NotificationPageRes>> {
         return ResponseEntity(
             ApiResponse(
                 code = ResponseCode.NOTIFICATION_LIST.code,
                 message = ResponseCode.NOTIFICATION_LIST.message,
-                result = notificationService.getNotifications(user.member.id, req.assetType, includePrivate = true)
+                result = notificationService.getNotifications(user.member.id, req, includePrivate = true)
             ), HttpStatus.OK
         )
     }
