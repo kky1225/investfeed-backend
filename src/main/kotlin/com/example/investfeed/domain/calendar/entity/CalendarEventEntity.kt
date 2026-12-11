@@ -29,6 +29,10 @@ class CalendarEventEntity(
     @Column(nullable = false, length = 20)
     var source: String, // ECOS, FRED, HOLIDAY(공휴일), KRX(거래소 자체 휴장), MANUAL
 
+    // 공식 보도자료에서 확인한 값. API(ECOS)에 값이 생기기 전까지만 화면에 쓴다 (현재 한국 CPI 만, 2026-12-07)
+    @Column(name = "press_value", length = 100)
+    var pressValue: String? = null,
+
     @Column(nullable = false)
     val year: Int,
 

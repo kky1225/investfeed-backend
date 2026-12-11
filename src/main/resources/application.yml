@@ -87,16 +87,19 @@ fred:
 fear-greed:
   default-url: https://api.alternative.me
 
-# 기준금리·GDP 발표 당일 확인용 공식 보도자료 RSS
+# 기준금리·GDP·한국 CPI 발표 확인용 공식 보도자료 RSS
 press-release:
   bok-rss-url: https://www.bok.or.kr/portal/bbs/B0000552/news.rss?menuNo=200690
   fed-monetary-rss-url: https://www.federalreserve.gov/feeds/press_monetary.xml
+  kostat-rss-url: https://mods.go.kr/board.es?mid=a10301010000&bid=a103010100&act=rss
 
 # 외부 API 호출 간격 제한 ms
 external-api:
   rate-limit:
     kiwoom-interval-ms: 220          # 공식: TR당 토큰별 초당 5건 (200은 경계값이라 네트워크 지터로 429 발생 → 10% 여유)
     kiwoom-account-interval-ms: 1100 # 공식: 국내 계좌 TR(kt00001·kt00015·kt00018 등) TR당 초당 1건 (2026-11-12 공지, 1000ms + 10% 여유)
+    kiwoom-quote-interval-ms: 370    # 공식: 국내 시세·차트 TR 51개(업종·봉차트·프로그램매매·금현물 등) TR당 초당 3건 (2026-12-09 임시 조정 공지, 333ms + 10% 여유). 키움 원복 공지 시 줄을 지우지 말고 값만 220으로(코드 기본값은 370)
+    kiwoom-alert-interval-ms: 300    # 알림 스케줄러 미국 시세(usa20100) 전용 간격. 키움 연결 끊김 진단용으로 단계적으로 늘려 봄 (2026-12-08~). (보유·관심 알림 + 목표가 알림 호출 수 합)×간격+응답 시간이 60초(알림 1분 주기) 안이어야 함
     kiwoom-mock-interval-ms: 1000    # 공식: 모의투자 초당 1건
     kiwoom-per-token-interval-ms: 0  # 1701(전체 한도) 발생 시 조정용 예비
     fred-interval-ms: 600            # 공식: 분당 120건 (API 키 전체). 500은 경계값 → 분당 100건으로 여유 (2026-10-22 HTML 차단 후)

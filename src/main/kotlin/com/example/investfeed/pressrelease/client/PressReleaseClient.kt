@@ -16,6 +16,7 @@ import org.springframework.web.util.HtmlUtils
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
 import java.io.StringReader
+import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import javax.xml.parsers.DocumentBuilderFactory
@@ -31,6 +32,8 @@ class PressReleaseClient(
     private val bokRssUrl: String,
     @param:Value("\${press-release.fed-monetary-rss-url}")
     private val fedMonetaryRssUrl: String,
+    @param:Value("\${press-release.kostat-rss-url}")
+    private val kostatRssUrl: String,
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -39,6 +42,8 @@ class PressReleaseClient(
         private val SCRIPT_STYLE = Regex("<(script|style)[^>]*>.*?</\\1>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
         private val TAG = Regex("<[^>]+>")
         private val WS = Regex("[\\s\\u00A0]+")
+        // 국가데이터처 피드의 pubDate 는 RFC 1123 이 아니라 KST "yyyyMMddHHmm" (사전 등록 시각, 공개 시각 아님)
+        private val COMPACT_KST = DateTimeFormatter.ofPattern("yyyyMMddHHmm").withZone(ZoneId.of("Asia/Seoul"))
     }
 
     /** 한국은행 보도자료(전체) — 통화정책방향 결정문, GDP 속보·잠정 보도자료 포함. 최근 100건 */
@@ -46,6 +51,9 @@ class PressReleaseClient(
 
     /** 연준 Monetary Policy 보도자료 — FOMC 성명은 제목만 오고 본문은 link 페이지에 있다 */
     fun getFedMonetaryReleases(): List<PressReleaseItem> = parseRss(fetch(fedMonetaryRssUrl, "Fed RSS"), "Fed RSS")
+
+    /** 국가데이터처 보도자료(전체) — 소비자물가동향 포함, 전 분야 섞어 최근 10건. 보도 시각 정각에 피드에 뜬다 (2026-12-07 실측) */
+    fun getKostatPressReleases(): List<PressReleaseItem> = parseRss(fetch(kostatRssUrl, "KOSTAT RSS"), "KOSTAT RSS")
 
     /** 연준 보도자료 페이지 본문 텍스트. 피드의 link 를 따라가므로 연준 도메인만 허용한다 */
     fun getFedPageText(url: String): String {
@@ -95,7 +103,10 @@ class PressReleaseClient(
             val item = items.item(i) as? Element ?: return@mapNotNull null
             fun text(tag: String) = item.getElementsByTagName(tag).item(0)?.textContent?.trim()
             val publishedAt = text("pubDate")
-                ?.let { runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME) }.getOrNull() }
+                ?.let {
+                    runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME) }.getOrNull()
+                        ?: runCatching { ZonedDateTime.parse(it, COMPACT_KST) }.getOrNull()
+                }
                 ?: return@mapNotNull null
             PressReleaseItem(
                 title = HtmlUtils.htmlUnescape(text("title") ?: return@mapNotNull null),

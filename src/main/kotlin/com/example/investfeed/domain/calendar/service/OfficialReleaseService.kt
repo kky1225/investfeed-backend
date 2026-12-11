@@ -8,6 +8,7 @@ import java.math.BigDecimal
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
@@ -21,6 +22,8 @@ class OfficialReleaseService(
     private data class Cached(val value: String?, val fetchedAt: Instant)
     // 확인된 값은 바뀌지 않으므로 계속 쓰고, 미확인은 잠시만 기억해 캘린더 조회마다 피드를 다시 받지 않게 한다
     private val cache = ConcurrentHashMap<String, Cached>()
+    // 한국 CPI 는 발표 후 ECOS 반영(다음 날)까지 5분마다 다시 확인하므로, 같은 보도자료 해석 실패는 error 를 한 번만 남긴다
+    private val reportedParseFailures = ConcurrentHashMap.newKeySet<String>()
 
     companion object {
         private val KST: ZoneId = ZoneId.of("Asia/Seoul")
@@ -34,6 +37,11 @@ class OfficialReleaseService(
         private val BOK_GDP_TEXT = Regex("""실질\s*국내총생산\(GDP\)은\s*전기대비\s*(-?[0-9.]+)\s*%\s*(성장|감소)""")
         private const val FED_NUM = """[0-9]+(?:-[0-9]+/[0-9]+)?|[0-9]+/[0-9]+"""
         private val FOMC_TEXT = Regex("""target range for the federal funds rate (?:at|to|by [^.]*? to) ($FED_NUM) to ($FED_NUM) percent""")
+        // "2026년 11월 소비자물가동향" / "2025년 12월 및 연간 소비자물가동향"
+        private val KOSTAT_CPI_TITLE = Regex("""^(\d{4})년\s*(\d{1,2})월\s*(?:및\s*연간\s*)?소비자물가동향$""")
+        // 첫 문장 "11월 소비자물가지수는 전월대비 0.3% 하락, 전년동월대비 2.7% 상승" / "전월대비 0.2%, 전년동월대비 2.8% 각각 상승"
+        // / "전월대비 변동 없으며, 전년동월대비 2.2% 상승" (2024-06~2026-11 보도자료 확인)
+        private val KOSTAT_CPI_TEXT = Regex("""소비자물가지수는\s*전월대비[^,]*,\s*전년동월대비\s*(?:(\d+(?:\.\d+)?)\s*%\s*(?:각각\s*)?(상승|하락)|(변동\s*없))""")
     }
 
     /** 금통위 결정 기준금리(예: "3.00"). date 는 결정일 */
@@ -65,6 +73,19 @@ class OfficialReleaseService(
         val text = pressReleaseClient.getFedPageText(item.link)
         FOMC_TEXT.find(text)?.groupValues?.get(2)?.let(::parseFedNumber)
             ?: null.also { log.error { "FOMC 성명 해석 실패 ($date): ${item.link}" } }
+    }
+
+    /** 한국 소비자물가지수 전년동월비(예: "2.7", "-0.3", "0"). refMonth 는 기준월. 보도 시각 전에는 피드에 없어 null */
+    fun findKrCpi(refMonth: YearMonth): String? = cached("KR_CPI:$refMonth") {
+        val item = pressReleaseClient.getKostatPressReleases().firstOrNull { item ->
+            KOSTAT_CPI_TITLE.find(item.title)?.groupValues
+                ?.let { (_, y, m) -> YearMonth.of(y.toInt(), m.toInt()) } == refMonth
+        } ?: return@cached null
+        KOSTAT_CPI_TEXT.find(item.description)?.groupValues
+            ?.let { (_, rate, dir, flat) -> if (flat.isNotEmpty()) "0" else if (dir == "하락") "-$rate" else rate }
+            ?: null.also {
+                if (reportedParseFailures.add("KR_CPI:$refMonth")) log.error { "소비자물가동향 보도자료 해석 실패 ($refMonth): ${item.description.take(200)}" }
+            }
     }
 
     private fun cached(key: String, load: () -> String?): String? {

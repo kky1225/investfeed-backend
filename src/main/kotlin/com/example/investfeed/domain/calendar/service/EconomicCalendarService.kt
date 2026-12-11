@@ -91,6 +91,9 @@ class EconomicCalendarService(
         // 발표 전에도 API 에 값이 있어 발표 당일엔 공식 보도자료로 확인해야 하는 이벤트 (OfficialReleaseService)
         private val OFFICIAL_RELEASE_TYPES = setOf("RATE_DECISION", "GDP_RELEASE", "US_RATE_DECISION")
 
+        // 응답에만 쓰는 출처: API 반영 전이라 공식 보도자료 값을 보여 주는 중 (DB 의 source 는 MANUAL 그대로). 발표 알림의 정정 판정이 이 값을 본다
+        const val SOURCE_PRESS = "PRESS"
+
         // GDP 추정치(속보/잠정/확정) 발표일 판정용 — 실질 GDP 수준은 추정치 발표마다 값이 바뀌어 vintage 가 빠짐없이 생긴다
         const val GDP_ESTIMATE_VINTAGE_SERIES = "GDPC1"
 
@@ -642,6 +645,8 @@ class EconomicCalendarService(
             throw IllegalArgumentException("외부 API 일정은 수정할 수 없습니다.")
         }
 
+        // 이름(기준월 접두어)이 바뀌면 예전 기준월의 보도자료 값을 버린다. 필요하면 다음 조회 때 다시 확인
+        if (entity.name != req.name) entity.pressValue = null
         entity.name = req.name
         entity.country = req.country
         entity.value = req.value
@@ -1071,6 +1076,8 @@ class EconomicCalendarService(
      * 한국 CPI 발표 일정(MANUAL) 값 채우기. ECOS 는 발표일을 주지 않아 발표일은 국가데이터처 보도계획 기준으로 수동 등록하고,
      * 값은 기준월 지수로 전년동월비를 계산한다. 기준월은 이름의 "YYYY-MM" 접두어, 없으면 발표일로 추정
      * (12월분은 같은 달 말일 발표, 나머지는 익월 초 발표).
+     * ECOS 는 발표 다음 날 아침에야 기준월 지수가 들어와, 그 전까지는 국가데이터처 보도자료 값을 저장해 두고 보여 준다
+     * (source=PRESS 로 돌려줘 발표 알림이 출처를 안다. DB 의 source 는 MANUAL 그대로, 2026-12-07).
      */
     private fun enrichKrCpi(event: CalendarEvent, persistToDb: Boolean): CalendarEvent {
         val def = KR_INDICATORS.first { it.computeYoY }
@@ -1080,27 +1087,46 @@ class EconomicCalendarService(
             ?: YearMonth.from(eventDate).let { if (eventDate.dayOfMonth >= 25) it else it.minusMonths(1) }
         val refTime = "%04d%02d".format(refMonth.year, refMonth.monthValue)
         val startTime = refMonth.minusMonths(13).let { "%04d%02d".format(it.year, it.monthValue) }
+        val finalName = if (KR_CPI_NAME_PREFIX.containsMatchIn(event.name)) event.name else "$refMonth ${def.name}"
 
-        val yoy = runCatching {
+        val ecos = runCatching {
             ecosClient.getStatistics(def.tableCode, def.frequency, startTime, refTime, def.itemCode)
                 .statisticSearch?.row?.let { indexToYoY(it) }
                 ?.firstOrNull { it.date == refTime }
         }.onFailure { log.failure(it) { "한국 CPI 값 조회 실패 ($refTime)" } }
-            .getOrNull() ?: return event
+        // ECOS 조회 실패면 저장해 둔 보도자료 값만 쓰고, ECOS 에 기준월 값이 아직 없을 때만 보도자료를 새로 확인한다
+        if (ecos.isFailure) return withKrCpiPressValue(event, refMonth, finalName, lookup = false)
 
-        val displayValue = formatEventValue(yoy.value, def.unit) ?: return event
-        val finalName = if (KR_CPI_NAME_PREFIX.containsMatchIn(event.name)) event.name else "$refMonth ${def.name}"
+        val displayValue = ecos.getOrNull()?.let { formatEventValue(it.value, def.unit) }
+            ?: return withKrCpiPressValue(event, refMonth, finalName, lookup = true)
 
-        if (persistToDb && event.id != null) {
-            calendarEventRepository.findById(event.id).ifPresent { entity ->
+        // ECOS 값이 생기면 보도자료 값은 지운다 — 남겨 두면 나중에 ECOS 조회가 실패할 때 (정정됐을 수도 있는) 보도자료 값이 다시 보인다
+        val entity = event.id?.let { calendarEventRepository.findById(it).orElse(null) }
+        if (entity != null && (persistToDb || entity.pressValue != null)) {
+            entity.pressValue = null
+            if (persistToDb) {
                 entity.name = finalName
                 entity.value = displayValue
                 entity.source = "ECOS"
-                calendarEventRepository.save(entity)
             }
-            return event.copy(name = finalName, value = displayValue, source = "ECOS")
+            entity.updatedAt = LocalDateTime.now()
+            calendarEventRepository.save(entity)
         }
+        if (persistToDb && entity != null) return event.copy(name = finalName, value = displayValue, source = "ECOS")
         return event.copy(name = finalName, value = displayValue)
+    }
+
+    /** ECOS 반영 전 한국 CPI 값: 저장된 보도자료 값, 없으면(lookup 일 때) 보도자료를 확인해 저장. 둘 다 없으면 값 없이(= 미발표) */
+    private fun withKrCpiPressValue(event: CalendarEvent, refMonth: YearMonth, finalName: String, lookup: Boolean): CalendarEvent {
+        val entity = event.id?.let { calendarEventRepository.findById(it).orElse(null) } ?: return event
+        entity.pressValue?.let { return event.copy(name = finalName, value = it, source = SOURCE_PRESS) }
+        if (!lookup) return event
+
+        val value = officialReleaseService.findKrCpi(refMonth)?.let { formatEventValue(it, "%") } ?: return event
+        entity.pressValue = value
+        entity.updatedAt = LocalDateTime.now()
+        calendarEventRepository.save(entity)
+        return event.copy(name = finalName, value = value, source = SOURCE_PRESS)
     }
 
     private fun enrichFromEcos(event: CalendarEvent, tableCode: String, itemCode: String, name: String?, unit: String, persistToDb: Boolean): CalendarEvent {
