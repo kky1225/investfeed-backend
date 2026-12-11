@@ -46,6 +46,6 @@ class CalendarSyncScheduler(
     /** 발표 알림 감지. 실패해도 캘린더 동기화는 성공으로 두고 결과 문구만 돌려준다 */
     private fun detectReleases(): String =
         runCatching { releaseAlertService.run() }
-            .map { r -> "발표 감지 scanned=${r.scanned} saved=${r.saved} suppressed=${r.suppressed} posted=${r.posted}${if (r.seed) " (seed)" else ""}" }
+            .map { r -> "발표 감지 scanned=${r.scanned} saved=${r.saved} suppressed=${r.suppressed} posted=${r.posted} corrected=${r.corrected}${if (r.seed) " (seed)" else ""}" }
             .getOrElse { log.failure(it) { "발표 알림 감지 실패" }; "발표 감지 실패" }
 }

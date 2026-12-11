@@ -97,6 +97,29 @@ object AlertTemplateRenderer {
         )
     }
 
+    /** 정정 알림 — 보도자료 값으로 알린 뒤 API(ECOS) 값이 달랐을 때. fact.value = 정정값, announced = 앞서 알린 값. 라벨은 발표와 같은 RELEASE */
+    fun renderReleaseCorrection(fact: ReleaseFact, announced: String, target: ReleaseTarget): MessageBody {
+        val headline = releaseCorrectionHeadline(fact, announced, target)
+        val rows = listOf(
+            "| 정정값 | ${fact.value} |",
+            "| 앞서 알린 값 | $announced |",
+            "| 발표일 | ${monthDay(fact.eventDate)} |",
+        )
+        val section = Section(
+            id = "R1", title = fact.eventName, asOf = fact.detectedAt,
+            text = "| 항목 | 값 |\n|---|---:|\n" + rows.joinToString("\n"),
+        )
+        return MessageBody(
+            type = MessageType.ALERT, subtype = SUBTYPE_RELEASE, asOf = fact.detectedAt,
+            headline = Headline(headline, HeadlineScope.MARKET, headline),
+            summary = "${target.label} ${fact.value} 정정",
+            sections = listOf(section),
+        )
+    }
+
+    private fun releaseCorrectionHeadline(fact: ReleaseFact, announced: String, target: ReleaseTarget) =
+        "정정 · ${target.label} ${fact.value} (앞서 $announced)"
+
     private class MergedHit(val main: HoldingAlertHit, val extra52: HoldingAlertHit?) {
         val assetName get() = main.assetName
         val link get() = main.link
@@ -270,6 +293,13 @@ object AlertTemplateRenderer {
             esc("발표일 ${monthDay(fact.eventDate)} · ${hhmm(fact.detectedAt)} 확인"),
         ).joinToString("\n")
     }
+
+    fun renderReleaseCorrectionTelegram(fact: ReleaseFact, announced: String, target: ReleaseTarget): String =
+        listOf(
+            "📊 <b>${esc(releaseCorrectionHeadline(fact, announced, target))}</b>",
+            esc(fact.eventName),
+            esc("발표일 ${monthDay(fact.eventDate)} · ${hhmm(fact.detectedAt)} 정정"),
+        ).joinToString("\n")
 
     fun renderHoldingAlertTelegram(hits: List<HoldingAlertHit>): String {
         val merged = mergeHits(hits)

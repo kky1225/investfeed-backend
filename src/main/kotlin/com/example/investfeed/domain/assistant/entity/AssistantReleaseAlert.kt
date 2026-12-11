@@ -47,6 +47,21 @@ class AssistantReleaseAlert(
     @Column(nullable = false, columnDefinition = "jsonb")
     val body: String,
 
+    // 알린 값이 API 반영 전 공식 보도자료 값인지 (현재 한국 CPI 만). true 일 때만 API 값과 한 번 비교해 정정한다 (2026-12-07)
+    @Column(name = "from_press", nullable = false)
+    val fromPress: Boolean = false,
+
+    // API(ECOS) 값이 처음 생겨 보도자료 값과 비교한 결과. 비교는 한 번만 한다 (claimConfirmation 으로만 쓴다)
+    @Column(name = "confirmed_value", length = 100)
+    val confirmedValue: String? = null,
+
+    @Column(name = "confirmed_at")
+    val confirmedAt: LocalDateTime? = null,
+
+    // 값이 달라 정정 알림 발송 대상이 됐는지 (발송 시도 기록. 회원별 게시 성공 여부는 아님, markCorrected 로만 쓴다)
+    @Column(nullable = false)
+    val corrected: Boolean = false,
+
     @Column(name = "created_at", nullable = false)
     val createdAt: LocalDateTime = LocalDateTime.now(),
 )
