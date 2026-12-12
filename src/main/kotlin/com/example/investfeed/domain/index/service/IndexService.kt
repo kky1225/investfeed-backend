@@ -15,6 +15,7 @@ import com.example.investfeed.domain.index.repository.IndexDailyCloseRepository
 import com.example.investfeed.domain.index.repository.IndexInvestorDailyRepository
 import com.example.investfeed.domain.monitoring.enum.SchedulerName
 import com.example.investfeed.domain.monitoring.service.SchedulerLogService
+import com.example.investfeed.global.holiday.HolidayService
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.chart.client.SectChartClient
 import com.example.investfeed.kiwoom.chart.dto.sect.req.*
@@ -56,6 +57,7 @@ class IndexService(
     private val schedulerLogService: SchedulerLogService,
     private val authClient: AuthClient,
     private val circuitBreakerService: CircuitBreakerService,
+    private val holidayService: HolidayService,
     @param:Value("\${scheduler.login-id:admin}")
     private val schedulerLoginId: String,
 ) {
@@ -63,6 +65,7 @@ class IndexService(
         private const val KOSPI_CD = "001"   // 종합(KOSPI)
         private const val KOSDAQ_CD = "101"  // 종합(KOSDAQ)
         private const val INDEX_HISTORY_LIMIT = 100  // 최근 N평일치만 upsert (벤치마크 lookback)
+        private const val PROGRAM_DAILY_DAYS = 100   // 지수 상세 프로그램 일별 표의 거래일 수
         private val INDEX_DAILY_CLOSE_YYYYMMDD = DateTimeFormatter.ofPattern("yyyyMMdd")
     }
 
@@ -178,15 +181,12 @@ class IndexService(
 
         val programList = mutableListOf<ProgramListItem>()
 
-        var index = 99
-        if (chartList.size < 100) {
-            index = chartList.size - 1
-        }
-
-        if (index > 0) {
+        // 프로그램 일별 표는 차트 종류와 상관없이 최근 100거래일 (투자자 일별 표와 같은 길이).
+        // ka90007 의 date 는 조회 시작일(그날부터 최근까지)이고, 1년 이내만 조회된다
+        run {
             val kiwoomIndexProgramTradeDayRes = priceClient.indexProgramTradeDay(
                 req = KiwoomIndexProgramTradeDayReq(
-                    date = chartList[index].dt,
+                    date = programDailyStartDate().format(INDEX_DAILY_CLOSE_YYYYMMDD),
                     amt_qty_tp = "1",
                     mrkt_tp = if (indsCd == "001" || indsCd == "201") "0" else "1",
                     stex_tp = "3",
@@ -304,6 +304,13 @@ class IndexService(
             },
             nextCursor = page.nextKey,
         )
+    }
+
+    /** 오늘(휴장일이면 직전 거래일)을 1일째로 세어 PROGRAM_DAILY_DAYS 번째 거래일 */
+    private fun programDailyStartDate(): LocalDate {
+        var date = holidayService.lastTradingDay()
+        repeat(PROGRAM_DAILY_DAYS - 1) { date = holidayService.lastTradingDay(date.minusDays(1)) }
+        return date
     }
 
     /** 차트 종류별 업종 차트 TR 1건 조회 후 공통 응답으로 변환. */
