@@ -9,6 +9,11 @@ class RateLimitProperties(
     val kiwoomIntervalMs: Long,
     @param:Value("\${external-api.rate-limit.kiwoom-account-interval-ms:1100}")
     val kiwoomAccountIntervalMs: Long,
+    @param:Value("\${external-api.rate-limit.kiwoom-quote-interval-ms:370}")
+    val kiwoomQuoteIntervalMs: Long,
+    // 알림 스케줄러의 키움 호출끼리의 간격. 공용 간격(kiwoom-interval-ms)과 함께 적용돼 화면 호출 간격은 그대로다
+    @param:Value("\${external-api.rate-limit.kiwoom-alert-interval-ms:500}")
+    val kiwoomAlertIntervalMs: Long,
     @param:Value("\${external-api.rate-limit.kiwoom-mock-interval-ms:1000}")
     val kiwoomMockIntervalMs: Long,
     @param:Value("\${external-api.rate-limit.kiwoom-per-token-interval-ms:0}")
