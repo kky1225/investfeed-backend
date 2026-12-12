@@ -24,6 +24,7 @@ import com.example.investfeed.kiwoom.price.dto.req.KiwoomIndexProgramTradeDayReq
 import com.example.investfeed.kiwoom.price.dto.req.KiwoomIndexProgramTradeMinuteReq
 import com.example.investfeed.kiwoom.price.dto.req.KiwoomProgramTradeReq
 import com.example.investfeed.kiwoom.sect.client.SectClient
+import com.example.investfeed.kiwoom.sect.dto.req.KiwoomSectIndexDailyReq
 import com.example.investfeed.kiwoom.sect.dto.req.KiwoomSectInvestorReq
 import com.example.investfeed.kiwoom.sect.dto.req.KiwoomSectPriceNowReq
 import mu.KotlinLogging
@@ -129,6 +130,19 @@ class IndexService(
     ): IndexDetailRes = runBlocking {
         val chartDeferred = async { fetchIndexChartList(indsCd, req.chart_type) }
         val priceNowDeferred = async { sectClient.sectPriceNow(req = KiwoomSectPriceNowReq(mrkt_tp = "0", inds_cd = indsCd)) }
+        // 화면 머리의 기준 일자. 차트 캔들 날짜는 주·월·년봉에서 기간의 첫날이라 쓰지 않는다 (대시보드와 같은 출처)
+        // 일자만 못 받은 경우 화면 전체를 실패시키지 않고 일자 없이 내려준다
+        val tradeDateDeferred = async {
+            try {
+                sectClient.sectIndexDailyList(req = KiwoomSectIndexDailyReq(mrkt_tp = "0", inds_cd = indsCd))
+                    .inds_cur_prc_daly_rept?.firstOrNull()?.dt_n?.takeIf { it.isNotBlank() }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.failure(e) { "지수 기준 일자 조회 실패: indsCd=$indsCd" }
+                null
+            }
+        }
         val investorDeferred = async {
             sectClient.sectInvestor(
                 req = KiwoomSectInvestorReq(mrkt_tp = if (indsCd == "101" || indsCd == "150") "1" else "0", amt_qty_tp = "0", stex_tp = "3")
@@ -224,6 +238,7 @@ class IndexService(
                 lowPric = kiwoomSectPriceNowRes.low_pric,
                 _250hgst = kiwoomSectPriceNowRes._52wk_hgst_pric,
                 _250lwst = kiwoomSectPriceNowRes._52wk_lwst_pric,
+                dt = tradeDateDeferred.await(),
                 tmN = kiwoomSectPriceNowRes.inds_cur_prc_tm?.get(0)?.tm_n,
                 indNetprps = kiwoomSectInvestorRes.inds_netprps?.get(0)?.ind_netprps,
                 frgnrNetprps = kiwoomSectInvestorRes.inds_netprps?.get(0)?.frgnr_netprps,

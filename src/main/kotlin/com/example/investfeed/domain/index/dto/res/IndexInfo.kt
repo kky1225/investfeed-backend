@@ -14,6 +14,7 @@ data class IndexInfo(
     var lowPric: String? = null, // 저가
     var _250hgst: String? = null, // 250최고
     var _250lwst: String? = null, // 250최저
+    var dt: String? = null, // 시세 기준 일자(yyyyMMdd). 차트 종류와 상관없이 마지막 거래일
     var tmN: String? = null, // 시간
     var indNetprps: String? = null, // 개인순매수
     var frgnrNetprps: String? = null, // 외국인순매수
