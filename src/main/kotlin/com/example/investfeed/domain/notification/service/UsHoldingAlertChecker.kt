@@ -186,7 +186,7 @@ class UsHoldingAlertChecker(
         usStockMasterRepository.findByStkCdIn(tickers).groupBy { it.stkCd }.mapValues { (_, rows) -> rows.first().stexTp }
 
     private fun stockInfo(stexTp: String, ticker: String): KiwoomUsStockInfoRes? = try {
-        usStockClient.usStockInfo(KiwoomUsStockInfoReq(stex_tp = stexTp, stk_cd = ticker))
+        usStockClient.usStockInfo(KiwoomUsStockInfoReq(stex_tp = stexTp, stk_cd = ticker), alertLane = true)
     } catch (e: Exception) {
         log.failure(e) { "미국 알림 종목 시세 조회 실패: $ticker" }
         null

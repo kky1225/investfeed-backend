@@ -3,6 +3,7 @@ package com.example.investfeed.kiwoom.us.stock.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.global.ratelimit.RateLimitPolicy
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -33,13 +34,16 @@ class UsStockClient(
 
     @KiwoomToken
     fun usStockInfo(
-        req: KiwoomUsStockInfoReq
+        req: KiwoomUsStockInfoReq,
+        // 알림 스케줄러 호출이면 화면과 다른 간격 줄(kiwoom-alert-interval-ms)에 선다
+        alertLane: Boolean = false,
     ): KiwoomUsStockInfoRes {
         val accessToken = authClient.getCurrentAccessToken()
 
         try {
             val res = kiwoomWebClient.post()
                 .uri(DEFAULT_URL + MRKCOND_URL)
+                .attributes { if (alertLane) it[RateLimitPolicy.ALERT_LANE_ATTR] = true }
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                 .header("api-id", "usa20100")
                 .bodyValue(req)

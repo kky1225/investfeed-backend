@@ -45,7 +45,7 @@ class UsPriceTargetChecker(
         byTicker.forEach { (ticker, tickerTargets) ->
             val stexTp = stexByTicker[ticker] ?: run { log.warn { "미국 목표가 종목 거래소 구분 없음(us_stock_master): $ticker" }; return@forEach }
             val res = try {
-                usStockClient.usStockInfo(KiwoomUsStockInfoReq(stex_tp = stexTp, stk_cd = ticker))
+                usStockClient.usStockInfo(KiwoomUsStockInfoReq(stex_tp = stexTp, stk_cd = ticker), alertLane = true)
             } catch (e: Exception) {
                 log.failure(e) { "미국 목표가 현재가 조회 실패: $ticker" }
                 return@forEach
