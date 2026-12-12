@@ -174,38 +174,39 @@ class IndexService(
             )
         }
 
+        // 프로그램 일별 표는 차트 종류와 상관없이 최근 100거래일 (투자자 일별 표와 같은 길이).
+        // ka90007 의 date 는 조회 시작일(그날부터 최근까지)이고, 1년 이내만 조회된다
+        // 표 하나만 못 받은 경우 화면 전체를 실패시키지 않고 빈 표로 내려준다
+        val programDailyDeferred = async {
+            try {
+                priceClient.indexProgramTradeDay(
+                    req = KiwoomIndexProgramTradeDayReq(
+                        date = programDailyStartDate().format(INDEX_DAILY_CLOSE_YYYYMMDD),
+                        amt_qty_tp = "1",
+                        mrkt_tp = if (indsCd == "001" || indsCd == "201") "0" else "1",
+                        stex_tp = "3",
+                    )
+                ).prm_trde_acc_trnsn.orEmpty().map {
+                    ProgramListItem(
+                        dt = it.dt,
+                        dfrtTrdeTdy = it.dfrt_trde_tdy?.replace("--", "-"),
+                        ndiffproTrdeTdy = it.ndiffpro_trde_tdy?.replace("--", "-"),
+                        allTdy = it.all_tdy?.replace("--", "-"),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                log.failure(e) { "지수 프로그램 일별 조회 실패: indsCd=$indsCd" }
+                emptyList()
+            }
+        }
+
         val chartList = chartDeferred.await()
         val kiwoomSectPriceNowRes = priceNowDeferred.await()
         val kiwoomSectInvestorRes = investorDeferred.await()
         val kiwoomProgramTradeRes = programTradeDeferred.await()
-
-        val programList = mutableListOf<ProgramListItem>()
-
-        // 프로그램 일별 표는 차트 종류와 상관없이 최근 100거래일 (투자자 일별 표와 같은 길이).
-        // ka90007 의 date 는 조회 시작일(그날부터 최근까지)이고, 1년 이내만 조회된다
-        run {
-            val kiwoomIndexProgramTradeDayRes = priceClient.indexProgramTradeDay(
-                req = KiwoomIndexProgramTradeDayReq(
-                    date = programDailyStartDate().format(INDEX_DAILY_CLOSE_YYYYMMDD),
-                    amt_qty_tp = "1",
-                    mrkt_tp = if (indsCd == "001" || indsCd == "201") "0" else "1",
-                    stex_tp = "3",
-                )
-            )
-
-            if (kiwoomIndexProgramTradeDayRes.return_code == 0) {
-                kiwoomIndexProgramTradeDayRes.prm_trde_acc_trnsn?.forEach {
-                    programList.add(
-                        ProgramListItem(
-                            dt = it.dt,
-                            dfrtTrdeTdy = it.dfrt_trde_tdy?.replace("--", "-"),
-                            ndiffproTrdeTdy = it.ndiffpro_trde_tdy?.replace("--", "-"),
-                            allTdy = it.all_tdy?.replace("--", "-"),
-                        )
-                    )
-                }
-            }
-        }
+        val programList = programDailyDeferred.await()
 
         val kiwoomIndexProgramTradeMinuteRes = programMinuteDeferred.await()
 
