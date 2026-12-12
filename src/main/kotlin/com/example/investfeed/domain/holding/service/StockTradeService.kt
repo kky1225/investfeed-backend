@@ -56,8 +56,10 @@ class StockTradeService(
         private const val KIWOOM = "키움증권"
         private const val TOSS = "토스증권"
         private const val LOOKBACK_MONTHS = 12L         // 오늘부터 이만큼 전까지의 체결을 받는다
-        // 키움 거래내역을 한 번에 조회하는 기간. 두 달은 받아 주는 것을 확인했고(2026-11-18), 더 긴 기간은 확인하지 않았다
-        private const val KIWOOM_WINDOW_MONTHS = 2L
+        // 키움 거래내역을 한 번에 조회하는 기간. 명세에 기간 제한이 없어 조회 기간 전체(12개월)를 한 번에 부른다.
+        // 계좌 TR 은 초당 1회라(2026-11-12 공지) 기간을 나누면 나눈 수만큼 1.1초씩 늦어진다(연속 조회 쪽도 쪽마다 1.1초).
+        // 키움이 긴 기간을 거부하거나 일부 기간만 주면 2로 되돌린다
+        private const val KIWOOM_WINDOW_MONTHS = 12L
         private val CODE_PATTERN = Regex("^[A-Za-z0-9.\\-]{1,12}$")
         private val US_CODE_PATTERN = Regex("^[A-Za-z0-9._\\-]{1,20}$")
         private val DATE = DateTimeFormatter.BASIC_ISO_DATE

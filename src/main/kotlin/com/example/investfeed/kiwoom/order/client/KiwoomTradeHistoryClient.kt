@@ -74,7 +74,7 @@ class KiwoomTradeHistoryClient(
                 if (nextKey == null) return items
             }
 
-            log.warn { "키움 거래내역이 한도($MAX_PAGES 쪽)를 넘어 앞쪽만 받았습니다: api=tradeHistory" }
+            log.warn { "키움 거래내역이 한도($MAX_PAGES 쪽)를 넘어 최근 쪽만 받았습니다: api=tradeHistory" }
             return items
         } catch (e: KiwoomApiException) {
             throw e

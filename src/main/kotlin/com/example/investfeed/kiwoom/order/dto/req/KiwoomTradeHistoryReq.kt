@@ -10,5 +10,5 @@ data class KiwoomTradeHistoryReq(
     var gds_tp: String = "1",           // 1:국내주식
     var frgn_stex_code: String = "",
     var dmst_stex_tp: String = "%",     // %:전체 (KRX·NXT)
-    var qry_sort_tp: String = "2",      // 2:과거거래순
+    var qry_sort_tp: String = "1",      // 1:최근거래순. 쪽 수 한도에 걸리면 오래된 체결이 빠지게 한다 (날짜 순서는 서비스가 다시 정렬, 같은 날 안의 순서는 키움 응답 순서)
 )
