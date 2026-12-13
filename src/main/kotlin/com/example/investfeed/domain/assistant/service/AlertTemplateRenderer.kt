@@ -136,10 +136,10 @@ object AlertTemplateRenderer {
             MergedHit(main, group.firstOrNull { is52w(it.direction) && it !== main })
         }.sortedByDescending { it.main.triggerRate?.let { r -> kotlin.math.abs(r) } ?: -1.0 }   // 등락 폭 큰 순, 52주만인 것은 뒤
 
-    /** 알림함(프론트 formatAlertPrice)과 같은 금액 표기: 미국(_US) 달러 소수 2~4자리, 국내·코인 원 소수 최대 3자리 */
+    /** 알림함(프론트 formatAlertPrice)과 같은 금액 표기: 미국(_US) 달러 소수 2~4자리, 국내·코인 원 소수 최대 8자리(저가 코인 목표가) */
     private fun alertPrice(v: Double, assetCode: String): String =
         if (assetCode.endsWith("_US")) "$" + DecimalFormat("#,##0.00##", DecimalFormatSymbols(Locale.US)).format(v)
-        else DecimalFormat("#,##0.###", DecimalFormatSymbols(Locale.US)).format(v) + "원"
+        else DecimalFormat("#,##0.########", DecimalFormatSymbols(Locale.US)).format(v) + "원"
 
     /** 미국 장외 급
      * 등락은 기준이 직전 정규장 종가라 장구분을 앞에 붙인다: "애프터마켓 -5% 도달" (2026-10-29) */

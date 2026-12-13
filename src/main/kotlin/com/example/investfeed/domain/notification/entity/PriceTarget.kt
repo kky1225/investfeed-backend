@@ -24,8 +24,8 @@ class PriceTarget(
     @Column(nullable = false)
     val assetName: String,
 
-    @Column(nullable = false, precision = 18, scale = 4)
-    var targetPrice: BigDecimal,   // 국내·코인 원, 미국 달러 (센트 단위 때문에 2026-10-27 NUMERIC)
+    @Column(nullable = false, precision = 22, scale = 8)
+    var targetPrice: BigDecimal,   // 국내·코인 원, 미국 달러 (센트 단위 때문에 2026-10-27 NUMERIC, 저가 코인 소수 8자리 2026-12-13)
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

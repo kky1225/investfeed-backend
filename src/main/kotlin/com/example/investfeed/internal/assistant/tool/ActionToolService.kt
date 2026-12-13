@@ -177,9 +177,10 @@ class ActionToolService(
     private fun condition(price: Double, currency: String, direction: PriceTargetDirection) =
         "${priceText(price, currency)} ${if (direction == PriceTargetDirection.ABOVE) "이상" else "이하"}"
 
+    /** 알림함(프론트 formatAlertPrice)과 같은 금액 표기: 달러 소수 2~4자리, 원 소수 최대 8자리(저가 코인 목표가) */
     private fun priceText(v: Double, currency: String): String =
         if (currency == "USD") "$" + DecimalFormat("#,##0.00##", DecimalFormatSymbols(Locale.US)).format(v)
-        else DecimalFormat("#,##0.###", DecimalFormatSymbols(Locale.US)).format(v) + "원"
+        else DecimalFormat("#,##0.########", DecimalFormatSymbols(Locale.US)).format(v) + "원"
 
     data class GoalUpdatePreview(val asOf: LocalDateTime, val type: GoalType, val currentTarget: Long?, val newTarget: Long)
 
