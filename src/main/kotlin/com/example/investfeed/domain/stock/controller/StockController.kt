@@ -7,15 +7,18 @@ import com.example.investfeed.common.security.RequiresAction
 import com.example.investfeed.domain.ResponseCode
 import com.example.investfeed.domain.stock.dto.req.StockCandleReq
 import com.example.investfeed.domain.stock.dto.req.StockDetailReq
+import com.example.investfeed.domain.stock.dto.req.StockInvestorFlowReq
 import com.example.investfeed.domain.stock.dto.req.StockSearchReq
 import com.example.investfeed.domain.stock.dto.req.StockStreamReq
 import com.example.investfeed.domain.stock.dto.res.StockCandleRes
 import com.example.investfeed.domain.stock.dto.res.StockChartRes
 import com.example.investfeed.domain.stock.dto.res.StockDetailRes
+import com.example.investfeed.domain.stock.dto.res.StockInvestorFlowRes
 import com.example.investfeed.domain.stock.dto.res.StockProgramChart
 import com.example.investfeed.domain.stock.dto.res.StockSearchItem
 import com.example.investfeed.domain.stock.service.StockService
 import com.example.investfeed.domain.security.CustomUserDetails
+import jakarta.validation.Valid
 import mu.KotlinLogging
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -74,6 +77,21 @@ class StockController(
                 code = ResponseCode.STOCK_CANDLES.code,
                 message = ResponseCode.STOCK_CANDLES.message,
                 result = stockService.getStockCandles(stkCd = stkCd, req = req)
+            ), HttpStatus.OK
+        )
+    }
+
+    @GetMapping("/{stkCd}/investor-flows")
+    @RequiresAction(action = Actions.READ)
+    fun getStockInvestorFlows(
+        @PathVariable stkCd: String,
+        @Valid @ModelAttribute req: StockInvestorFlowReq
+    ): ResponseEntity<ApiResponse<StockInvestorFlowRes>> {
+        return ResponseEntity(
+            ApiResponse(
+                code = ResponseCode.STOCK_INVESTOR_FLOWS.code,
+                message = ResponseCode.STOCK_INVESTOR_FLOWS.message,
+                result = stockService.getStockInvestorFlows(stkCd = stkCd, req = req)
             ), HttpStatus.OK
         )
     }

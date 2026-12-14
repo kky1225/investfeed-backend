@@ -3,10 +3,14 @@ package com.example.investfeed.domain.stock.service
 import com.example.investfeed.common.util.DateUtil
 import com.example.investfeed.common.util.failure
 import com.example.investfeed.global.holiday.KrMarketSessionService
+import java.time.LocalDate
 import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import kotlin.math.abs
 import com.example.investfeed.domain.dividend.service.StockDividendService
 import com.example.investfeed.domain.stock.dto.req.StockCandleReq
 import com.example.investfeed.domain.stock.dto.req.StockDetailReq
+import com.example.investfeed.domain.stock.dto.req.StockInvestorFlowReq
 import com.example.investfeed.domain.stock.dto.req.StockStreamReq
 import com.example.investfeed.domain.stock.dto.res.*
 import com.example.investfeed.domain.stock.repository.StockMasterRepository
@@ -51,6 +55,7 @@ class StockService(
 ) {
     private val log = KotlinLogging.logger {}
     private val MARKET_CODE_ETF = "8"
+    private val DATE_PATTERN = Regex("\\d{8}")
 
     private fun normalizeMarketName(marketName: String?): String? =
         if (marketName == "거래소") "코스피" else marketName
@@ -289,6 +294,34 @@ class StockService(
             nextCursor = page.nextKey,
         )
     }
+
+    /**
+     * 차트 수급 지표의 일별 외국인·연기금 순매수 금액 한 페이지(키움 ka10059 1회). cursor 없이 부르면 오늘부터, 주면 그날부터 과거로.
+     * 금액은 추천 로직과 같은 산식(순매수 수량 × 그날 종가)이다. 장중 오늘 값은 잠정치 그대로 준다(수급 표와 같은 값).
+     * 요청한 날보다 뒤의 행은 버린다. 키움이 일자를 무시하고 같은 페이지를 다시 주면 남는 행이 없어 이어 받기가 끝난다.
+     */
+    fun getStockInvestorFlows(stkCd: String, req: StockInvestorFlowReq): StockInvestorFlowRes = runBlocking {
+        val baseDt = req.cursor ?: DateUtil.today("yyyyMMdd")    // 형식은 요청 검증(@Pattern)에서 막는다
+        val res = stockClient.stockInvestor(
+            req = KiwoomStockInvestorReq(dt = baseDt, stk_cd = stkCd, amt_qty_tp = "2", trde_tp = "0", unit_tp = "1")
+        )
+        val flows = res.stk_invsr_orgn.orEmpty().mapNotNull { row ->
+            val dt = row.dt?.takeIf { DATE_PATTERN.matches(it) && it <= baseDt } ?: return@mapNotNull null
+            val price = kiwoomSignedLong(row.cur_prc)?.let(::abs) ?: return@mapNotNull null
+            StockInvestorFlow(
+                dt = dt,
+                frgnrInvsrAmt = (kiwoomSignedLong(row.frgnr_invsr) ?: 0L) * price,
+                penfndEtcAmt = (kiwoomSignedLong(row.penfnd_etc) ?: 0L) * price,
+            )
+        }
+        val nextCursor = flows.minOfOrNull { it.dt }
+            ?.let { LocalDate.parse(it, DateTimeFormatter.BASIC_ISO_DATE).minusDays(1).format(DateTimeFormatter.BASIC_ISO_DATE) }
+        StockInvestorFlowRes(flows = flows, nextCursor = nextCursor)
+    }
+
+    /** 키움 부호 숫자("+1234", "-1234", 모의서버의 "--1234")를 Long 으로. 비었거나 숫자가 아니면 null */
+    private fun kiwoomSignedLong(value: String?): Long? =
+        value?.trim()?.replace("--", "-")?.removePrefix("+")?.toLongOrNull()
 
     /** 종목 차트(차트 갱신용 경량 응답). 기본정보·종목정보·거래정보·차트 4건 동시 요청. */
     fun getStockChart(stkCd: String, req: StockDetailReq): StockChartRes = runBlocking {
