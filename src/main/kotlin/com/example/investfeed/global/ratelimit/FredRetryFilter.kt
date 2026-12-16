@@ -20,8 +20,7 @@ import java.time.Duration
  */
 @Component
 class FredRetryFilter(
-    private val limiter: MinIntervalRateLimiter,
-    private val policy: RateLimitPolicy,
+    private val rateLimitExchangeFilter: RateLimitExchangeFilter,
     private val apiCallCounterService: ApiCallCounterService,
 ) : ExchangeFilterFunction {
 
@@ -53,10 +52,7 @@ class FredRetryFilter(
         apiCallCounterService.recordRetry(ApiProvider.FRED)
         apiCallCounterService.incrementAsync(ApiProvider.FRED)
         return Mono.delay(Duration.ofMillis(BACKOFF_MS * (attemptNo + 1)))
-            .then(Mono.defer {
-                val delayMs = policy.resolve(request).maxOfOrNull { limiter.reserve(it.key, it.intervalMs) } ?: 0L
-                Mono.delay(Duration.ofMillis(delayMs))
-            })
+            .then(rateLimitExchangeFilter.awaitSlot(request))
             .then(Mono.defer { attempt(request, next, attemptNo + 1) })
     }
 

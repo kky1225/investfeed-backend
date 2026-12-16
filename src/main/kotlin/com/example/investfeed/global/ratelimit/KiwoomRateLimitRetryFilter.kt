@@ -19,8 +19,7 @@ import java.time.Duration
  */
 @Component
 class KiwoomRateLimitRetryFilter(
-    private val limiter: MinIntervalRateLimiter,
-    private val policy: RateLimitPolicy,
+    private val rateLimitExchangeFilter: RateLimitExchangeFilter,
     private val apiCallCounterService: ApiCallCounterService,
 ) : ExchangeFilterFunction {
 
@@ -42,10 +41,8 @@ class KiwoomRateLimitRetryFilter(
         }
 
     /** 재시도도 호출 간격 제한을 지키도록 슬롯을 다시 예약한다 */
-    private fun resend(request: ClientRequest, next: ExchangeFunction): Mono<ClientResponse> {
-        val delayMs = policy.resolve(request).maxOfOrNull { limiter.reserve(it.key, it.intervalMs) } ?: 0L
-        return Mono.delay(Duration.ofMillis(delayMs)).then(Mono.defer { next.exchange(request) })
-    }
+    private fun resend(request: ClientRequest, next: ExchangeFunction): Mono<ClientResponse> =
+        rateLimitExchangeFilter.awaitSlot(request).then(Mono.defer { next.exchange(request) })
 
     companion object {
         private const val TOO_MANY_REQUESTS = 429

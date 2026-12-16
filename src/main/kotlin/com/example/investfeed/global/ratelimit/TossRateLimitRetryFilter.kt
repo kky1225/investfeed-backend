@@ -15,8 +15,7 @@ import kotlin.random.Random
 
 @Component
 class TossRateLimitRetryFilter(
-    private val limiter: MinIntervalRateLimiter,
-    private val policy: RateLimitPolicy,
+    private val rateLimitExchangeFilter: RateLimitExchangeFilter,
     private val props: RateLimitProperties,
     private val apiCallCounterService: ApiCallCounterService,
 ) : ExchangeFilterFunction {
@@ -46,7 +45,7 @@ class TossRateLimitRetryFilter(
             } else {
                 if (!isTooMany && remaining == 0L && reset != null && reset > 0) {
                     val holdMs = (reset * 1000).toLong()
-                    policy.resolve(request).forEach { limiter.holdFor(it.key, holdMs) }
+                    rateLimitExchangeFilter.holdLanes(request, holdMs)
                     log.debug { "토스 버킷 소진 — ${holdMs}ms 선제 대기: path=$path" }
                 }
                 Mono.just(response)
