@@ -188,7 +188,7 @@ class GoldChartClient(
 
     /**
      * 금현물 차트 한 페이지를 받는다. nextKey 를 주면 그 이전 구간을 이어 받는다(연속 조회, cont-yn·next-key).
-     * 일·주·월봉만 받는다. 분봉은 당일만 주는 TR(ka50092)을 쓰고 있어 이어 받을 과거가 없다(빈 페이지를 돌려준다).
+     * 분봉은 당일만 주는 TR(ka50092)이라 이어 받을 과거가 없다. 한 번 받은 것이 전부라 nextKey 는 늘 null 이다.
      */
     @KiwoomToken
     suspend fun chartPage(chartType: CommodityChartType, stkCd: String, baseDt: String, nextKey: String?): KiwoomStockChartPage {
@@ -206,7 +206,12 @@ class GoldChartClient(
                     "ka50083", KiwoomGoldChartMonthReq(stk_cd = stkCd, base_dt = baseDt, upd_stkpc_tp = "1"), nextKey,
                 ) { res -> res.gds_month_chart_qry?.map { KiwoomStockChartRow(it.dt, it.cur_prc, it.open_pric, it.high_pric, it.low_pric, it.acc_trde_qty, it.acc_trde_prica) } }
 
-                else -> KiwoomStockChartPage(rows = emptyList(), nextKey = null)
+                else -> chartType.value?.let { ticScope ->
+                    fetchPage<KiwoomGoldChartMinuteRes>(
+                        "ka50092", KiwoomGoldChartMinuteReq(stk_cd = stkCd, tic_scope = ticScope, upd_stkpc_tp = "1"), null,
+                    ) { res -> res.gds_min_chart_qry?.map { KiwoomStockChartRow(it.dt, it.cntr_pric, it.open_pric, it.high_pric, it.low_pric, it.acc_trde_qty, it.acc_trde_prica) } }
+                        .copy(nextKey = null)
+                } ?: KiwoomStockChartPage(rows = emptyList(), nextKey = null)
             }
         } catch (e: KiwoomApiException) {
             throw e
