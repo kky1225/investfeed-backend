@@ -3,6 +3,7 @@ package com.example.investfeed.domain.recommend.controller
 import com.example.investfeed.domain.ResponseCode
 import com.example.investfeed.domain.recommend.dto.req.RecommendListStreamReq
 import com.example.investfeed.domain.recommend.dto.req.RecommendSettingReq
+import com.example.investfeed.domain.recommend.dto.res.RecommendGradeHistoryRes
 import com.example.investfeed.domain.recommend.dto.res.RecommendListRes
 import com.example.investfeed.domain.recommend.dto.res.RecommendSettingRes
 import com.example.investfeed.domain.recommend.service.RecommendSettingService
@@ -14,6 +15,7 @@ import com.example.investfeed.common.security.RequiresAction
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.PutMapping
 import org.springframework.web.bind.annotation.RequestBody
@@ -52,6 +54,20 @@ class RecommendController(
                 code = ResponseCode.RECOMMEND_LIST_STREAM.code,
                 message = ResponseCode.RECOMMEND_LIST_STREAM.message,
                 result = null
+            ), HttpStatus.OK
+        )
+    }
+
+    @GetMapping("/{stkCd}/grades")
+    @RequiresAction(action = Actions.READ)
+    fun getRecommendGradeHistory(
+        @PathVariable stkCd: String
+    ): ResponseEntity<ApiResponse<RecommendGradeHistoryRes>> {
+        return ResponseEntity(
+            ApiResponse(
+                code = ResponseCode.RECOMMEND_GRADE_HISTORY.code,
+                message = ResponseCode.RECOMMEND_GRADE_HISTORY.message,
+                result = recommendService.listGradeHistory(stkCd)
             ), HttpStatus.OK
         )
     }

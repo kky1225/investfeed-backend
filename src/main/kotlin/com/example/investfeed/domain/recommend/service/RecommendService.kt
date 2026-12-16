@@ -12,9 +12,12 @@ import com.example.investfeed.domain.monitoring.enum.SchedulerName
 import com.example.investfeed.domain.monitoring.service.SchedulerLogService
 import com.example.investfeed.global.holiday.HolidayService
 import com.example.investfeed.domain.recommend.dto.req.RecommendListStreamReq
+import com.example.investfeed.domain.recommend.dto.res.RecommendGrade
+import com.example.investfeed.domain.recommend.dto.res.RecommendGradeHistoryRes
 import com.example.investfeed.domain.recommend.dto.res.RecommendListItem
 import com.example.investfeed.domain.recommend.dto.res.RecommendListRes
 import com.example.investfeed.domain.recommend.entity.RecommendSetting
+import com.example.investfeed.domain.recommend.entity.RiskCategory
 import com.example.investfeed.domain.recommend.entity.RiskPreset
 import com.example.investfeed.domain.recommend.entity.StockPick
 import com.example.investfeed.domain.recommend.entity.StockPickHistory
@@ -1125,6 +1128,9 @@ class RecommendService(
         private const val MARKET_CAP_UNIT_WON = 100_000_000L  // 키움 ka10001 mac 필드: 억원 단위
         private const val KIWOOM_BROKER_NAME = "키움증권"
         private const val STREAK_LOOKBACK_DAYS = 45L      // history / 운영 사이클 조회 기간
+        private const val INTEGRATED_SUFFIX = "_AL"       // 추천 이력의 종목 코드에 붙은 통합 시장 접미사
+        // 보정 지표 판정 기준이 지금과 같아진 날(MA 사건화·절대 기준 전환). 이전 이력은 차트에 수급 등급만 보여 준다
+        private val GRADE_MODULE_SINCE: LocalDate = LocalDate.of(2026, 8, 24)
 
         // ── Stage1 절대 방향 사다리 + 점수제 ──────────────────────────────────
         // 추천·매매 공통. STRONG_SELL(0) ─ SELL(1) ─ HOLD(2) ─ BUY(3) ─ STRONG_BUY(4).
@@ -1423,6 +1429,32 @@ class RecommendService(
         )
     }
 
+    /**
+     * 한 종목의 날짜별 추천 등급(차트 표시용). 추천 후보에 든 날만 있다.
+     * 수급 등급에 로그인 회원이 켠 보정 지표를 적용한다(진영 안에서만 이동, HOLD 는 그대로).
+     * 장 분위기(매크로) 보정은 동행지표라 지난 날짜에 다시 적용하지 않는다.
+     * [GRADE_MODULE_SINCE] 이전 이력은 보정 지표 판정에 쓰는 값이 지금과 달라 수급 등급만 준다.
+     * 추천 목록처럼 회원의 위험 설정에 걸린 날(거래정지 포함)은 뺀다.
+     * 같은 날 여러 번 저장됐으면 가장 늦은 것을 쓴다.
+     */
+    fun listGradeHistory(stkCd: String): RecommendGradeHistoryRes {
+        val setting = resolveCurrentSetting()
+        val modules = activeModules(setting)
+        val blocked = setting.riskPreset.blockedCategories()
+        // 이력의 종목 코드는 통합 시장 접미사(_AL)가 붙어 있다
+        val grades = stockPickHistoryRepository
+            .findByStkCdInOrderByPickDateAsc(listOf(stkCd, "${stkCd}$INTEGRATED_SUFFIX"))
+            .groupBy { it.pickDate.toLocalDate() }
+            .toSortedMap()
+            .mapNotNull { (date, rows) ->
+                val pick = rows.maxBy { it.pickDate }.toModulePick()
+                if (isRiskBlocked(pick, blocked)) return@mapNotNull null
+                val type = if (date.isBefore(GRADE_MODULE_SINCE)) pick.type else campLine(pick, modules)
+                RecommendGrade(date = date.format(DateTimeFormatter.BASIC_ISO_DATE), type = type)
+            }
+        return RecommendGradeHistoryRes(grades = grades)
+    }
+
     /** 직전 거래일 22:00 이후 추천 배치가 성공했으면 지금 추천. 모의투자 08:50 매매 보류 판정과 같은 기준 */
     private fun isPickCurrent(): Boolean {
         val priorTradingDay = holidayService.lastTradingDay(LocalDate.now().minusDays(1))
@@ -1436,13 +1468,12 @@ class RecommendService(
      * - 비로그인/preference 미설정 사용자는 NORMAL 적용
      */
     private fun applyRiskFilter(picks: List<StockPick>): List<StockPick> {
-        val preset = resolveCurrentSetting().riskPreset
-        val blocked = preset.blockedCategories()
-        return picks.filterNot { pick ->
-            pick.isTradingHalted == true ||
-                blocked.any { category -> category.matches(pick) }
-        }
+        val blocked = resolveCurrentSetting().riskPreset.blockedCategories()
+        return picks.filterNot { pick -> isRiskBlocked(pick, blocked) }
     }
+
+    private fun isRiskBlocked(pick: StockPick, blocked: Set<RiskCategory>): Boolean =
+        pick.isTradingHalted == true || blocked.any { category -> category.matches(pick) }
 
     /**
      * 사용자 옵션 ON 인 보정 모듈들을 다수결로 평가해 effectiveType 결정.
@@ -1527,13 +1558,16 @@ class RecommendService(
         hiIdx: Int = 4,
     ): String = resolveStage1Line(pick, activeModules(setting), loIdx, hiIdx)
 
-    fun newEntryGrade(pick: StockPick): String {
+    fun newEntryGrade(pick: StockPick): String = campLine(pick, adjustmentModules)
+
+    /** 보정 지표 투표로 한 칸 옮긴 등급. 추천처럼 진영(매수·매도) 안에서만 움직이고 HOLD 는 그대로 둔다 */
+    private fun campLine(pick: StockPick, modules: List<AdjustmentModule>): String {
         val (loIdx, hiIdx) = when (pick.type) {
             "STRONG_BUY", "BUY" -> 2 to 4
             "STRONG_SELL", "SELL" -> 0 to 2
             else -> return pick.type   // HOLD 는 보정 대상 X
         }
-        return resolveStage1Line(pick, adjustmentModules, loIdx, hiIdx)
+        return resolveStage1Line(pick, modules, loIdx, hiIdx)
     }
 
     fun moduleAbsoluteTriggers(pick: StockPick): Map<String, String> =

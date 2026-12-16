@@ -16,6 +16,8 @@ interface StockPickHistoryRepository : JpaRepository<StockPickHistory, Long> {
     @Query("SELECT DISTINCT CAST(h.pickDate AS LocalDate) FROM StockPickHistory h WHERE h.pickDate > :after")
     fun findDistinctPickDatesAfter(after: LocalDateTime): List<LocalDate>
 
+    fun findByStkCdInOrderByPickDateAsc(stkCds: List<String>): List<StockPickHistory>
+
     fun findByPickDateBetween(start: LocalDateTime, end: LocalDateTime): List<StockPickHistory>
 
     @Query("SELECT MAX(h.pickDate) FROM StockPickHistory h")

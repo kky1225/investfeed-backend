@@ -108,6 +108,7 @@ class ChartService(
             magnetIndicators = req.magnetIndicators,
             grid = req.grid,
             trades = req.trades,
+            grades = req.grades,
             volumeRatio = req.volumeRatio,
             mainHeight = req.mainHeight,
             paneOrder = req.paneOrder,

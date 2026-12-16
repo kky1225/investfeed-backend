@@ -367,16 +367,6 @@ class AdminRecommendMonitoringService(
 
     // ─── 매핑 헬퍼 ────────────────────────────────────────────────────────
 
-    private fun StockPickHistory.toModulePick(): StockPick = StockPick(
-        type = type, stkCd = stkCd, stkNm = stkNm, marketType = marketType, originSide = originSide,
-        ma5 = ma5, ma20 = ma20, maCrossAge = maCrossAge,  // 누락 시 MA 사건화 게이트가 전부 낡음 처리됨
-        todayChangeRate = todayChangeRate, todayVolume = todayVolume, avg20dVolume = avg20dVolume,
-        rsi14 = rsi14, rsi14Breakdown70 = rsi14Breakdown70,
-        high52w = high52w, low52w = low52w,
-        distFromHigh52w = distFromHigh52w, distFromLow52w = distFromLow52w,
-        closeAboveMa20 = closeAboveMa20, flu5Pct = flu5Pct,
-    )
-
     private fun StockPick.toAdminRes(): AdminRecommendPickRes {
         val trig = recommendService.moduleAbsoluteTriggers(this)
         return AdminRecommendPickRes(

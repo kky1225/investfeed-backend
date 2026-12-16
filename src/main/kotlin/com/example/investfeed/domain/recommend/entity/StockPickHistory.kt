@@ -163,4 +163,18 @@ class StockPickHistory(
 
     @Column(name = "pick_date", nullable = false)
     val pickDate: LocalDateTime,
-)
+) {
+    /** 보정 모듈과 위험 필터가 읽는 값만 옮긴 픽. 지난 이력에 보정 모듈·위험 필터를 다시 적용할 때 쓴다 */
+    fun toModulePick(): StockPick = StockPick(
+        type = type, stkCd = stkCd, stkNm = stkNm, marketType = marketType, originSide = originSide,
+        isManaged = isManaged, isDelisting = isDelisting, isOverheated = isOverheated,
+        isInvestmentRisk = isInvestmentRisk, isInvestmentWarning = isInvestmentWarning,
+        isInvestorAlert = isInvestorAlert, isTradingHalted = isTradingHalted,
+        ma5 = ma5, ma20 = ma20, maCrossAge = maCrossAge,  // 누락 시 MA 사건화 게이트가 전부 낡음 처리됨
+        todayChangeRate = todayChangeRate, todayVolume = todayVolume, avg20dVolume = avg20dVolume,
+        rsi14 = rsi14, rsi14Breakdown70 = rsi14Breakdown70,
+        high52w = high52w, low52w = low52w,
+        distFromHigh52w = distFromHigh52w, distFromLow52w = distFromLow52w,
+        closeAboveMa20 = closeAboveMa20, flu5Pct = flu5Pct,
+    )
+}
