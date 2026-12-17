@@ -4,5 +4,5 @@ package com.example.investfeed.domain.stock.dto.res
 data class StockInvestorFlow(
     val dt: String,             // 일자 yyyyMMdd
     val frgnrInvsrAmt: Long,    // 외국인
-    val penfndEtcAmt: Long,     // 연기금등
+    val orgnAmt: Long,          // 기관계 (종목 상세 투자자별 표의 기관계와 같은 값)
 )

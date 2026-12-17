@@ -308,7 +308,7 @@ class StockService(
     }
 
     /**
-     * 차트 수급 지표의 일별 외국인·연기금 순매수 금액 한 페이지(키움 ka10059 1회). cursor 없이 부르면 오늘부터, 주면 그날부터 과거로.
+     * 차트 수급 지표의 일별 외국인·기관 순매수 금액 한 페이지(키움 ka10059 1회). cursor 없이 부르면 오늘부터, 주면 그날부터 과거로.
      * 금액은 추천 로직과 같은 산식(순매수 수량 × 그날 종가)이다. 장중 오늘 값은 잠정치 그대로 준다(수급 표와 같은 값).
      * 요청한 날보다 뒤의 행은 버린다. 키움이 일자를 무시하고 같은 페이지를 다시 주면 남는 행이 없어 이어 받기가 끝난다.
      */
@@ -363,7 +363,7 @@ class StockService(
             StockInvestorFlow(
                 dt = dt,
                 frgnrInvsrAmt = (kiwoomSignedLong(row.frgnr_invsr) ?: 0L) * price,
-                penfndEtcAmt = (kiwoomSignedLong(row.penfnd_etc) ?: 0L) * price,
+                orgnAmt = (kiwoomSignedLong(row.orgn) ?: 0L) * price,
             )
         }
         val nextCursor = flows.minOfOrNull { it.dt }
