@@ -13,6 +13,10 @@ class StockPickHistory(
     @Column(nullable = false)
     val type: String,
 
+    // 52주 고점 대비 −20%보다 더 빠져 HOLD 로 저장되기 전 등급(BUY/STRONG_BUY). 차단 안 됐으면 NULL
+    @Column(name = "high52w_blocked_type")
+    val high52wBlockedType: String? = null,
+
     @Column(nullable = false)
     val stkCd: String,
 
