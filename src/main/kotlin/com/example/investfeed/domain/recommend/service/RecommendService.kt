@@ -255,7 +255,8 @@ class RecommendService(
         val counts = processed.groupingBy { it.type }.eachCount()
         return "후보 BUY ${buyCandidates.size}/SELL ${sellCandidates.size}, 저장 " +
             "STRONG_BUY ${counts["STRONG_BUY"] ?: 0}, BUY ${counts["BUY"] ?: 0}, HOLD ${counts["HOLD"] ?: 0}, " +
-            "SELL ${counts["SELL"] ?: 0}, STRONG_SELL ${counts["STRONG_SELL"] ?: 0}"
+            "SELL ${counts["SELL"] ?: 0}, STRONG_SELL ${counts["STRONG_SELL"] ?: 0}" +
+            " (52주차단→HOLD ${processed.count { it.high52wBlockedType != null }})"
     }
 
     private suspend fun processCandidate(
@@ -330,6 +331,14 @@ class RecommendService(
         val priceMetrics = prefetchedPriceMetrics ?: computePriceMetrics(stkCd, defaultInfo)
         val marketType = marketTypeMap[baseStkCd]
 
+        // 추천: 52주 고점 대비 −20%보다 더 빠진 매수 쪽 등급은 HOLD 로 저장(급락장 받침 매수 추격 방지).
+        // 외국인 강반대로 이미 HOLD 면 해당 없음. 저장 등급이 HOLD 라 회원 보정 모듈도 다시 올리지 않는다.
+        // 보유평가(holdingMode)는 최종 등급에서 따로 동결하므로 여기서 바꾸지 않는다.
+        val high52wBlockedType = type.takeIf {
+            !holdingMode && (it == "BUY" || it == "STRONG_BUY") && high52wBuyBlocked(priceMetrics.distFromHigh52w)
+        }
+        val storedType = if (high52wBlockedType != null) "HOLD" else type
+
         // 백테스트/디버깅용 — 모든 모듈 ON 가정의 trigger 결과 + 매크로 반영 최종 등급.
         // 사용자 응답 로직과 독립적 (사용자 옵션 따라 applyAdjustments 가 별도 재계산).
         val tempPick = StockPick(
@@ -353,7 +362,8 @@ class RecommendService(
         val backtestMeta = evaluateBacktestMeta(tempPick)
 
         return ProcessedPick(
-            type = type,
+            type = storedType,
+            high52wBlockedType = high52wBlockedType,
             stkCd = stkCd,
             stkNm = stkNm,
             marketType = marketType,
@@ -874,6 +884,7 @@ class RecommendService(
 
     private data class ProcessedPick(
         val type: String,
+        val high52wBlockedType: String? = null, // 52주 차단으로 HOLD 저장되기 전 등급 (추천만, 보유평가는 null)
         val stkCd: String,
         val stkNm: String,
         val marketType: String?,
@@ -893,6 +904,7 @@ class RecommendService(
     ) {
         fun toCurrentEntity(): StockPick = StockPick(
             type = type,
+            high52wBlockedType = high52wBlockedType,
             stkCd = stkCd,
             stkNm = stkNm,
             marketType = marketType,
@@ -935,6 +947,7 @@ class RecommendService(
 
         fun toHistoryEntity(pickDate: LocalDateTime): StockPickHistory = StockPickHistory(
             type = type,
+            high52wBlockedType = high52wBlockedType,
             stkCd = stkCd,
             stkNm = stkNm,
             marketType = marketType,
@@ -1122,6 +1135,14 @@ class RecommendService(
         private const val K_FOREIGNER_STRONG = 3.0  // 외국인 강한 반대 임계 — 보유평가 BLOCK 시 HOLD 동결
         private const val K_TREND_OVERRIDE = 5.0  // 보유평가 매도 한정: B′ 미달이어도 STRONG_SELL 강제하는 폭발 임계 (평균/평균)
         private const val BLOCK_PARTIAL_FACTOR = 0.5 // 외국인 중간반대(1.5~3.0) 시 변동성 캡에 곱하는 배수(절반)
+        /** 매수 차단선 — 52주 고점 대비 이보다 더 빠진 종목은 연기금 신호가 있어도 추천은 HOLD 저장, 보유평가는 HOLD 동결(급락장 받침 매수 추격 방지) */
+        private const val HIGH52W_BUY_BLOCK_PCT = -20.0
+        /** 보유평가 사유 라벨 — 52주 차단으로 매수 등급을 중립으로 동결 */
+        internal const val TIER_HIGH52W_BLOCK = "HIGH52W_BLOCK"
+
+        /** 52주 고점 대비 하락률(%)이 차단선보다 더 빠졌는지. 값이 없으면 판단하지 않는다(차단 안 함), −20.00% 는 허용 */
+        internal fun high52wBuyBlocked(distFromHigh52w: Double?): Boolean =
+            distFromHigh52w != null && distFromHigh52w < HIGH52W_BUY_BLOCK_PCT
         private const val TREND_CLARITY_THRESHOLD = 0.7 // prior 강도 비율 임계 (미만이면 STRONG 격하)
         private const val MCAP_RATIO_BUY = 0.0005    // 0.05%
         private const val MCAP_RATIO_STRONG = 0.001  // 0.1%
@@ -1235,7 +1256,20 @@ class RecommendService(
             conflict: Boolean = false,
             holdingMode: Boolean = false,
             flow: FlowEval? = null,
+            high52wBlockedType: String? = null,
+            distFromHigh52w: Double? = null,
         ): String {
+            // 추천 52주 차단 — 원래 등급 기준의 근거 뒤에 차단 문장을 붙인다(HOLD 로 계산하면 "일반 매수로 판단" 같은 모순 문장이 나옴)
+            if (high52wBlockedType != null) {
+                val base = backboneReason(
+                    high52wBlockedType, originSide, penfndK, frgnrMcapRatio, priorTrendRatio, foreignerAligned,
+                    frgnrBlocked, frgnrOppositeK, conflict, holdingMode, flow,
+                )
+                val dist = distFromHigh52w?.let { "%.2f%%".format(it) } ?: "-"
+                val gradeKr = if (high52wBlockedType == "STRONG_BUY") "강력매수" else "매수"
+                return "$base 다만 52주 고점 대비 ${dist}로 차단선(${"%.0f%%".format(HIGH52W_BUY_BLOCK_PCT)})보다 더 빠져, " +
+                    "원래 ${gradeKr}였지만 중립(HOLD)으로 보류했습니다."
+            }
             val signalBar = fmtX(K_SIGNAL)
             val strongKBar = fmtX(K_STRONG_OVERRIDE)
             val trendBar = "%.0f%%".format(TREND_CLARITY_THRESHOLD * 100)
@@ -1540,6 +1574,8 @@ class RecommendService(
         val marketType: String?,
         val evaluationReason: String? = null,
         val targetWeightRatio: Double? = null,
+        val high52wBlockedType: String? = null, // 52주 차단으로 중립 동결되기 전 등급(차단 안 됐으면 null)
+        val distFromHigh52w: Double? = null,   // 평가일 52주 고점 대비 하락률(%)
         val preAdjustmentType: String? = null,
         val backboneReason: String? = null,
         val pvTrigger: String? = null,
@@ -1742,8 +1778,16 @@ class RecommendService(
                 }
             }
         }
-        val evaluationReason = listOfNotNull(tier, if (conflict) "CONFLICT" else null)
-            .joinToString("|").ifEmpty { null }
+        // 52주 고점 대비 −20% 넘게 빠진 종목은 매수 등급을 중립으로 동결(추가 매수 없음, 현금회수 대상). 매도 등급은 그대로.
+        // 기존 사유(MODULE_HALF·FLOW_BUY 등)는 경로 추적용으로 남기고 차단 사유를 덧붙인다 — 원래 등급은 high52wBlockedType.
+        // 집행은 HOLD 행의 MODULE_HALF 를 회수 4티어로 보지 않는다(PaperTradeExecutionService.buildExecContext).
+        val high52wBlocked = (finalType == "BUY" || finalType == "STRONG_BUY") &&
+            high52wBuyBlocked(pm.distFromHigh52w)
+        val evaluationReason = listOfNotNull(
+            tier,
+            TIER_HIGH52W_BLOCK.takeIf { high52wBlocked },
+            if (conflict) "CONFLICT" else null,
+        ).joinToString("|").ifEmpty { null }
 
         val triggers = moduleAbsoluteTriggers(stockPick)
         val backboneReasonStr = backboneReason(
@@ -1761,12 +1805,14 @@ class RecommendService(
         )
 
         return HoldingEvalResult(
-            stkCd = stkCd, stkNm = stkNm, type = finalType,
+            stkCd = stkCd, stkNm = stkNm, type = if (high52wBlocked) "HOLD" else finalType,
             originSide = originSide, penfndK = penfndK, frgnrMcapRatio = frgnrMcapRatio,
             frgnrOppositeK = chosen?.frgnrK, frgnrSameDirK = chosen?.frgnrSameDirK,
             priorTrendRatio = chosen?.priorTrendRatio, foreignerAligned = chosen?.foreignerAligned,
             marketType = marketType, evaluationReason = evaluationReason,
-            targetWeightRatio = targetWeightRatio,
+            targetWeightRatio = if (high52wBlocked) null else targetWeightRatio,
+            high52wBlockedType = finalType.takeIf { high52wBlocked },
+            distFromHigh52w = pm.distFromHigh52w,
             preAdjustmentType = stockPick.type,
             backboneReason = backboneReasonStr,
             pvTrigger = triggers["PriceVolatility"],

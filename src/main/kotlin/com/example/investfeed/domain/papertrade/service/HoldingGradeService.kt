@@ -117,6 +117,8 @@ class HoldingGradeService(
                         evalDate = evalDate,
                         evaluationReason = r.evaluationReason,
                         targetWeightRatio = r.targetWeightRatio,
+                        high52wBlockedType = r.high52wBlockedType,
+                        distFromHigh52w = r.distFromHigh52w,
                         preAdjustmentType = r.preAdjustmentType,
                         backboneReason = r.backboneReason,
                         pvTrigger = r.pvTrigger,

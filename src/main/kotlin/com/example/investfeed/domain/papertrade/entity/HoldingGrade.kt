@@ -58,13 +58,21 @@ class HoldingGrade(
     @Column(name = "created_at", nullable = false)
     val createdAt: LocalDateTime = LocalDateTime.now(),
 
-    // HARD_SELL / BLOCK_FREEZE / BLOCK_PARTIAL / MODULE_HALF / FLOW_BUY/FLOW_SELL(수급 지속 매집/분배) / CONFLICT (복수면 '|' 결합), 없으면 NULL.
+    // HARD_SELL / BLOCK_FREEZE / BLOCK_PARTIAL / MODULE_HALF / FLOW_BUY/FLOW_SELL(수급 지속 매집/분배) / HIGH52W_BLOCK(52주 차단 동결) / CONFLICT (복수면 '|' 결합), 없으면 NULL.
     @Column(name = "evaluation_reason")
     val evaluationReason: String? = null,
 
     // 외국인 BLOCK 중간반대(1.5~3.0) 시 0.10(부분 트림/매수), 그 외 NULL(기본 매수 20%/매도 0%).
     @Column(name = "target_weight_ratio")
     val targetWeightRatio: Double? = null,
+
+    // 52주 고점 −20% 차단으로 중립 동결되기 전 등급(BUY/STRONG_BUY). 차단 안 됐으면 NULL.
+    @Column(name = "high52w_blocked_type")
+    val high52wBlockedType: String? = null,
+
+    // 평가일 52주 고점 대비 하락률(%, 음수). 차단 판정 근거.
+    @Column(name = "dist_from_high52w")
+    val distFromHigh52w: Double? = null,
 
     @Column(name = "pre_adjustment_type")
     val preAdjustmentType: String? = null,

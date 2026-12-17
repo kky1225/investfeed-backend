@@ -164,6 +164,8 @@ class AdminPaperTradeService(
                 foreignerAligned = g.foreignerAligned,
                 evaluationReason = g.evaluationReason,
                 targetWeightRatio = g.targetWeightRatio,
+                high52wBlockedType = g.high52wBlockedType,
+                distFromHigh52w = g.distFromHigh52w,
                 preAdjustmentType = g.preAdjustmentType,
                 backboneReason = g.backboneReason,
                 pvTrigger = g.pvTrigger,
