@@ -2,9 +2,16 @@ package com.example.investfeed.domain.stock.service
 
 import com.example.investfeed.common.util.DateUtil
 import com.example.investfeed.common.util.failure
+import com.example.investfeed.global.constant.RedisKeyPrefix
+import com.example.investfeed.global.holiday.HolidayService
 import com.example.investfeed.global.holiday.KrMarketSessionService
+import com.fasterxml.jackson.databind.ObjectMapper
+import org.springframework.data.redis.core.RedisTemplate
+import java.time.Duration
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
+import java.time.temporal.ChronoUnit
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 import com.example.investfeed.domain.dividend.service.StockDividendService
@@ -52,8 +59,13 @@ class StockService(
     private val etfClient: EtfClient,
     private val krMarketSessionService: KrMarketSessionService,
     private val watchlistService: WatchlistService,
+    private val holidayService: HolidayService,
+    private val redisTemplate: RedisTemplate<String, String>,
+    private val objectMapper: ObjectMapper,
 ) {
     private val log = KotlinLogging.logger {}
+    // 그날 수급이 확정됐다고 보는 시각. 이 수급으로 등급을 매기는 추천 산출(22:00)과 같은 기준
+    private val INVESTOR_FLOW_SETTLED: LocalTime = LocalTime.of(22, 0)
     private val MARKET_CODE_ETF = "8"
     private val DATE_PATTERN = Regex("\\d{8}")
 
@@ -300,8 +312,48 @@ class StockService(
      * 금액은 추천 로직과 같은 산식(순매수 수량 × 그날 종가)이다. 장중 오늘 값은 잠정치 그대로 준다(수급 표와 같은 값).
      * 요청한 날보다 뒤의 행은 버린다. 키움이 일자를 무시하고 같은 페이지를 다시 주면 남는 행이 없어 이어 받기가 끝난다.
      */
-    fun getStockInvestorFlows(stkCd: String, req: StockInvestorFlowReq): StockInvestorFlowRes = runBlocking {
-        val baseDt = req.cursor ?: DateUtil.today("yyyyMMdd")    // 형식은 요청 검증(@Pattern)에서 막는다
+    fun getStockInvestorFlows(stkCd: String, req: StockInvestorFlowReq): StockInvestorFlowRes {
+        req.cursor?.let { return fetchInvestorFlows(stkCd, it) }    // 형식은 요청 검증(@Pattern)에서 막는다
+        // 최근 페이지는 차트들이 1분마다 다시 묻는다. 같은 종목은 저장해 둔 값을 같이 써서 키움 호출을 줄인다
+        val key = RedisKeyPrefix.STOCK_INVESTOR_FLOW.prefix + stkCd
+        redisTemplate.opsForValue().get(key)?.let { return objectMapper.readValue(it, StockInvestorFlowRes::class.java) }
+        val now = LocalDateTime.now()
+        val res = fetchInvestorFlows(stkCd, now.toLocalDate().format(DateTimeFormatter.BASIC_ISO_DATE))
+        // 언제까지 둘지는 요청 시각으로 정하고, 남은 시간은 키움 응답을 받은 뒤에 잰다.
+        // (호출 전 시각으로 재면 응답 시간만큼 다음 분까지 남아, 다음 분의 요청이 지난 값을 받는다)
+        investorFlowCacheUntil(now, res)
+            ?.let { Duration.between(LocalDateTime.now(), it) }
+            ?.takeIf { it.toMillis() > 0 }
+            ?.let { redisTemplate.opsForValue().set(key, objectMapper.writeValueAsString(res), it) }
+        return res
+    }
+
+    /**
+     * 수급 최근 페이지를 언제까지 저장해 둘지. null 이면 저장하지 않는다(빈 응답도 저장하지 않는다).
+     * - 거래일 NXT 시작~22:00: 장중 잠정치와 마감 뒤 확정을 기다리는 구간이라, 그 분이 끝날 때까지만 같이 쓴다
+     *   (차트들이 매 분 같은 순간에 물으므로 갱신 속도는 그대로다)
+     * - 그 밖(22:00 이후·개장 전·주말·휴장일): 다음 거래일 NXT 시작까지. 단 마지막 거래일 값이 아직 없으면
+     *   저장하지 않고 다음 요청 때 다시 묻는다(키움 반영이 늦어도 다음 날 아침까지 비어 있지 않게)
+     */
+    internal fun investorFlowCacheUntil(now: LocalDateTime, res: StockInvestorFlowRes): LocalDateTime? {
+        val latestDt = res.flows.maxOfOrNull { it.dt } ?: return null
+        val today = now.toLocalDate()
+        val time = now.toLocalTime()
+        val todayOpen = if (holidayService.isHoliday(today)) null else krMarketSessionService.of(today).nxtOpen
+        return when {
+            todayOpen != null && !time.isBefore(todayOpen) && time.isBefore(INVESTOR_FLOW_SETTLED) ->
+                now.truncatedTo(ChronoUnit.MINUTES).plusMinutes(1)
+            else -> {
+                val lastDay = if (todayOpen != null && !time.isBefore(INVESTOR_FLOW_SETTLED)) today
+                    else holidayService.lastTradingDay(today.minusDays(1))
+                if (latestDt < lastDay.format(DateTimeFormatter.BASIC_ISO_DATE)) return null
+                if (todayOpen != null && time.isBefore(todayOpen)) today.atTime(todayOpen)
+                else holidayService.nextTradingDay(today).let { it.atTime(krMarketSessionService.of(it).nxtOpen) }
+            }
+        }
+    }
+
+    private fun fetchInvestorFlows(stkCd: String, baseDt: String): StockInvestorFlowRes = runBlocking {
         val res = stockClient.stockInvestor(
             req = KiwoomStockInvestorReq(dt = baseDt, stk_cd = stkCd, amt_qty_tp = "2", trde_tp = "0", unit_tp = "1")
         )

@@ -18,6 +18,7 @@ enum class RedisKeyPrefix(
     MARKET_MACRO("market-macro:", "코스피/코스닥 매크로 보정용 실시간 시그널 캐시"),
     NEWS("NEWS:", "네이버 뉴스 캐시"),
     INVESTOR_CLOSE_MARKET("investor:closeMarket:", "투자자별 장마감 데이터 캐시"),
+    STOCK_INVESTOR_FLOW("stock:investor_flow:", "차트 수급 지표 최근 페이지 (종목별, 장중·확정 대기는 그 분 동안, 22:00 이후는 다음 거래일 NXT 시작까지)"),
     KIWOOM_ACCESS_TOKEN("kiwoom:access_token:", "키움 OAuth access token"),
     KIWOOM_ACCESS_TOKEN_LOCK("lock:kiwoom:access_token:", "키움 OAuth access token 갱신 락"),
     TOSS_ACCESS_TOKEN("toss:access_token:", "토스 OAuth access token"),
@@ -34,5 +35,5 @@ enum class RedisKeyPrefix(
     BLACKLIST("BL:", "JWT access token 블랙리스트"),
     API_CALL("api_call:", "외부 API 일별 호출 카운터"),
     API_CALL_HEALTH("api_call_health:", "외부 API 일별 실패·재시도·응답 시간"),
-    ASSISTANT("ASSISTANT:", "AI 비서 캐시 (카드·체크포인트·알림 상태)"),
+    ASSISTANT("ASSISTANT:", "AI 비서 상태 (카드·채팅 세션·지수 알림·텔레그램·요청 횟수·월 비용 누계). 무효화하면 이번 달 비용 한도도 처음부터 다시 셈"),
 }
