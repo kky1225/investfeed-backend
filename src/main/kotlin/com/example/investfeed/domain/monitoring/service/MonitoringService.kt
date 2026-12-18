@@ -13,6 +13,7 @@ import jakarta.persistence.EntityManager
 import jakarta.persistence.criteria.Predicate
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.data.domain.Page
+import org.springframework.data.domain.PageImpl
 import org.springframework.data.domain.PageRequest
 import org.springframework.data.domain.Sort
 import org.springframework.data.jpa.domain.Specification
@@ -34,6 +35,7 @@ class MonitoringService(
     private val schedulerStatusRepository: SchedulerStatusRepository,
     private val schedulerConfigLogRepository: SchedulerConfigLogRepository,
     private val errorLogRepository: ErrorLogRepository,
+    private val errorLogGroupQuery: ErrorLogGroupQuery,
     private val logAckHistoryRepository: LogAckHistoryRepository,
     private val memberRepository: MemberRepository,
     private val redisTemplate: StringRedisTemplate,
@@ -82,11 +84,19 @@ class MonitoringService(
             unackCount = getUnacknowledgedCount(),
         )
 
-    fun getErrorLogsOverview(req: ErrorLogsReq): ErrorLogsOverviewRes =
-        ErrorLogsOverviewRes(
-            logs = getErrorLogs(req),
+    fun getErrorLogsOverview(req: ErrorLogsReq): ErrorLogsOverviewRes {
+        val groupOpened = !req.loggerName.isNullOrBlank() && req.fingerprint != null
+        return ErrorLogsOverviewRes(
+            groups = if (groupOpened) null else getErrorLogGroups(req),
+            logs = if (groupOpened) getErrorLogsInGroup(req) else null,
+            groupUnacknowledgedCount = if (groupOpened) {
+                errorLogGroupQuery.countUnacknowledgedInGroup(req.loggerName!!, req.fingerprint!!)
+            } else {
+                null
+            },
             unackCount = getUnacknowledgedCount(),
         )
+    }
 
     fun getApiCallsOverview(): ApiCallsOverviewRes =
         ApiCallsOverviewRes(
@@ -408,28 +418,27 @@ class MonitoringService(
 
     // ─────────── 에러 로그 (DB 기반) ───────────
 
-    fun getErrorLogs(req: ErrorLogsReq): Page<ErrorLogRes> {
-        val pageable = PageRequest.of(req.page, req.size, Sort.by(Sort.Direction.DESC, "occurredAt"))
-        val spec = Specification<ErrorLog> { root, _, cb ->
-            val predicates = mutableListOf<Predicate>()
-            req.acknowledged?.let {
-                predicates.add(cb.equal(root.get<Boolean>("acknowledged"), it))
-            }
-            req.fromDate?.let {
-                predicates.add(cb.greaterThanOrEqualTo(root.get("occurredAt"), it.atStartOfDay()))
-            }
-            req.toDate?.let {
-                predicates.add(cb.lessThanOrEqualTo(root.get("occurredAt"), it.atTime(23, 59, 59, 999_999_999)))
-            }
-            req.messageKeyword?.takeIf { it.isNotBlank() }?.let {
-                val pattern = "%${it.lowercase()}%"
-                predicates.add(cb.like(cb.lower(root.get("message")), pattern))
-            }
-            cb.and(*predicates.toTypedArray())
-        }
-        val result = errorLogRepository.findAll(spec, pageable)
-        val names = resolveNicknames(result.content.mapNotNull { it.acknowledgedBy }.toSet())
-        return result.map { ErrorLogRes.from(it, names[it.acknowledgedBy]) }
+    private fun ErrorLogsReq.groupFilter() = ErrorLogGroupQuery.Filter(fromDate, toDate, messageKeyword)
+
+    /** 묶음 목록 (마지막 발생 최신순). acknowledged=false 면 미확인 건이 남은 묶음만 */
+    fun getErrorLogGroups(req: ErrorLogsReq): Page<ErrorLogGroupRes> {
+        val (rows, total) = errorLogGroupQuery.findGroups(req.groupFilter(), unackOnly = req.acknowledged == false, req.page, req.size)
+        return PageImpl(rows.map { ErrorLogGroupRes.from(it) }, PageRequest.of(req.page, req.size), total)
+    }
+
+    /** 한 묶음의 개별 건 (발생 최신순). 날짜·키워드 필터는 묶음 목록과 같게 적용한다 */
+    fun getErrorLogsInGroup(req: ErrorLogsReq): Page<ErrorLogRes> {
+        val (ids, total) = errorLogGroupQuery.findGroupLogIds(
+            loggerName = req.loggerName!!,
+            fingerprint = req.fingerprint!!,
+            filter = req.groupFilter(),
+            page = req.page,
+            size = req.size,
+        )
+        val byId = errorLogRepository.findAllById(ids).associateBy { it.id }
+        val entries = ids.mapNotNull { byId[it] }
+        val names = resolveNicknames(entries.mapNotNull { it.acknowledgedBy }.toSet())
+        return PageImpl(entries.map { ErrorLogRes.from(it, names[it.acknowledgedBy]) }, PageRequest.of(req.page, req.size), total)
     }
 
     @Transactional
@@ -474,10 +483,12 @@ class MonitoringService(
     fun bulkAcknowledgeErrorLogs(req: BulkAcknowledgeReq, changedBy: Long): BulkAcknowledgeRes {
         val appliedNote = req.note?.takeIf { it.isNotBlank() } ?: "일괄 확인"
         val ids = req.ids?.takeIf { it.isNotEmpty() }
-        val targets = if (ids != null) {
-            errorLogRepository.findByIdInAndAcknowledgedFalse(ids)
-        } else {
-            errorLogRepository.findByAcknowledgedFalse()
+        val targets = when {
+            // 묶음 단위 확인: 그 묶음의 미확인 건 전부 (기간·키워드 필터와 무관)
+            !req.loggerName.isNullOrBlank() && req.fingerprint != null ->
+                errorLogGroupQuery.findUnacknowledgedInGroup(req.loggerName, req.fingerprint)
+            ids != null -> errorLogRepository.findByIdInAndAcknowledgedFalse(ids)
+            else -> errorLogRepository.findByAcknowledgedFalse()
         }
         val now = LocalDateTime.now()
         targets.forEach { entry ->
@@ -500,7 +511,7 @@ class MonitoringService(
 
     fun getUnacknowledgedCount(): UnacknowledgedCountRes {
         val schedulerCount = schedulerLogRepository.countByAcknowledgedFalseAndStatusNot("SUCCESS")
-        val errorCount = errorLogRepository.countByAcknowledgedFalse()
+        val errorCount = errorLogGroupQuery.countUnacknowledgedGroups()
         return UnacknowledgedCountRes(schedulerLogs = schedulerCount, errorLogs = errorCount)
     }
 
