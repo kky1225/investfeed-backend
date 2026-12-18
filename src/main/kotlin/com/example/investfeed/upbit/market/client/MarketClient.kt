@@ -3,7 +3,9 @@ package com.example.investfeed.upbit.market.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.upbit.exception.UpbitApiException
 import com.example.investfeed.upbit.market.dto.res.UpbitMarketRes
 import mu.KotlinLogging
@@ -33,17 +35,23 @@ class MarketClient(
             val res = upbitWebClient.get()
                 .uri("/v1/market/all?is_details=true")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitMarketRes>>() {})
                 .block()
 
-            cachedMarkets = res ?: emptyList()
+            // 마켓 목록이 비는 일은 없다. 빈 목록으로 넘기면 동기화가 모든 코인을 걸러내 저장된 보유 코인을 지운다
+            if (res.isNullOrEmpty()) {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getMarketAll, 마켓 목록 없음" }
+                throw UpbitApiException()
+            }
+
+            cachedMarkets = res
             cacheTimestamp = now
             return cachedMarkets
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getMarketAll Error" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getMarketAll" }
             throw ExternalApiFailureException(e)
         }
     }

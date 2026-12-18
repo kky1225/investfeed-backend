@@ -3,8 +3,10 @@ package com.example.investfeed.upbit.holding.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.auth.exception.InvalidApiKeyException
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.upbit.exception.UpbitApiException
 import com.example.investfeed.upbit.holding.dto.res.UpbitAccountRes
 import io.jsonwebtoken.Jwts
@@ -38,15 +40,19 @@ class CryptoHoldingClient(
                     log.warn { "upbit getAccounts 401 Unauthorized (사용자 API 키 인증 실패)" }
                     throw InvalidApiKeyException()
                 })
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitAccountRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            // 보유가 없으면 [] 로 온다. 본문이 없는 것을 빈 목록으로 넘기면 동기화가 저장된 보유 코인을 모두 지운다
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getAccounts, 본문 없음" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getAccounts Error" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getAccounts" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -60,13 +66,13 @@ class CryptoHoldingClient(
                 .retrieve()
                 // 401 은 회원이 잘못 입력한 키라 기록하지 않는다
                 .onStatus({ it == HttpStatus.UNAUTHORIZED }, { throw InvalidApiKeyException() })
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono<String>()
                 .block()
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit validateApiKey Error" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=validateApiKey" }
             throw ExternalApiFailureException(e)
         }
     }

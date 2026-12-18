@@ -3,7 +3,9 @@ package com.example.investfeed.upbit.ticker.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.upbit.exception.UpbitApiException
 import com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes
 import mu.KotlinLogging
@@ -24,15 +26,18 @@ class TickerClient(
             val res = upbitWebClient.get()
                 .uri("/v1/ticker?markets=$markets")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitTickerRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getTickers, 본문 없음, markets=$markets" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getTickers Error: $markets" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getTickers, markets=$markets" }
             throw ExternalApiFailureException(e)
         }
     }

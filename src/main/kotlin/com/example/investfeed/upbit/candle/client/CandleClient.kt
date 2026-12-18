@@ -3,7 +3,9 @@ package com.example.investfeed.upbit.candle.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.upbit.candle.dto.res.UpbitCandleDayRes
 import com.example.investfeed.upbit.candle.dto.res.UpbitCandleMinuteRes
 import com.example.investfeed.upbit.candle.dto.res.UpbitCandleWeekMonthRes
@@ -31,15 +33,18 @@ class CandleClient(
             val res = upbitWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitCandleMinuteRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getCandlesMinutes, 본문 없음, unit=$unit, market=$market" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getCandlesMinutes Error: unit=$unit, market=$market" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getCandlesMinutes, unit=$unit, market=$market" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -53,15 +58,18 @@ class CandleClient(
             val res = upbitWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitCandleDayRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getCandlesDays, 본문 없음, market=$market" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getCandlesDays Error: market=$market" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getCandlesDays, market=$market" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -75,15 +83,18 @@ class CandleClient(
             val res = upbitWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitCandleWeekMonthRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getCandlesWeeks, 본문 없음, market=$market" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getCandlesWeeks Error: market=$market" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getCandlesWeeks, market=$market" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -97,15 +108,18 @@ class CandleClient(
             val res = upbitWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitCandleWeekMonthRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getCandlesYears, 본문 없음, market=$market" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getCandlesYears Error: market=$market" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getCandlesYears, market=$market" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -119,15 +133,18 @@ class CandleClient(
             val res = upbitWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("업비트"); throw UpbitApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.UPBIT); throw UpbitApiException() })
                 .bodyToMono(object : ParameterizedTypeReference<List<UpbitCandleWeekMonthRes>>() {})
                 .block()
 
-            return res ?: emptyList()
+            return res ?: run {
+                log.apiResponseError(ApiProvider.UPBIT) { "api=getCandlesMonths, 본문 없음, market=$market" }
+                throw UpbitApiException()
+            }
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "upbit getCandlesMonths Error: market=$market" }
+            log.apiFailure(e, ApiProvider.UPBIT) { "api=getCandlesMonths, market=$market" }
             throw ExternalApiFailureException(e)
         }
     }
