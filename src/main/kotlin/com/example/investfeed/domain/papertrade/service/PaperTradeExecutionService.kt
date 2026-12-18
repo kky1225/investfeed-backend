@@ -77,7 +77,6 @@ class PaperTradeExecutionService(
         val moduleHalfCodes: Set<String>,        // MODULE_HALF 라벨 보유 (모듈 승급 BUY — 회수 4티어: 목표 초과분 회수용)
         val pickK: Map<String, Double>,          // 정규화 stkCd → 당일 픽 연기금 K (신규진입 동급 내 우선순위용)
         val gradeTags: Map<String, String>,      // 정규화 stkCd → holding_grade.evaluation_reason (거래 기록 note 에 등급 출처 표기)
-        val high52wBlocked: Map<String, Double>, // 정규화 stkCd → 52주 고점 대비 % (차단선 아래 — 신규 진입 차단)
     ) {
         /** note 용 등급 라벨 — "BUY·ACCUM" / "BUY·MODULE_HALF" 처럼 등급 출처를 붙여 거래내역에서 경로를 구분한다. */
         fun gradeLabel(stkCd: String, grade: String): String =
@@ -93,9 +92,6 @@ class PaperTradeExecutionService(
         val cycleIndex: Int, // 이번 주문의 사이클 회차(1부터)
         val recoveryOrigin: String? = null, // ⑥-b 현금회수 매도만 non-null (수급 티어 라벨 — note 구분용)
     )
-
-    /** 52주 고점 차단으로 신규 진입하지 않은 매수 후보 — 주문 없이 기록만(측정용, 2차 매수 입력 아님) */
-    private data class High52wBlockedEntry(val stkCd: String, val grade: String, val price: Long, val distFromHigh52w: Double)
 
     private data class SkipCandidate(
         val stkCd: String,
@@ -133,7 +129,7 @@ class PaperTradeExecutionService(
         }
 
         // ④ 종목별 희망 주문 산출 (+ 만석 시 전량 매도 예정분만큼의 슬롯대기 SKIP)
-        val (candidates, slotWaits, high52wBlockedEntries) = buildOrderCandidates(ctx)
+        val (candidates, slotWaits) = buildOrderCandidates(ctx)
         log.debug {
             "PaperTradeExecScheduler 주문후보 ${candidates.size}건" +
                 (if (slotWaits.isNotEmpty()) ", 슬롯대기 ${slotWaits.size}건" else "") + ": " +
@@ -225,20 +221,9 @@ class PaperTradeExecutionService(
                 )
             )
         }
-        // ⑧-c 52주 차단 기록 — 주문 없음. side=BLCK 라 2차 매수(SKIP 만 읽음) 입력이 되지 않는다.
-        high52wBlockedEntries.forEach { b ->
-            paperFillRepository.save(
-                PaperFill(
-                    stkCd = b.stkCd, side = "BLCK", fillDate = today,
-                    quantity = 0L, price = b.price, grade = b.grade, newEntry = true, phase = PHASE_FIRST,
-                    note = "52주 고점 대비 ${"%.2f".format(b.distFromHigh52w)}% — 신규 매수 차단(등급=${b.grade}, 주문 없음)",
-                )
-            )
-        }
 
         val summary = "$cancelSummary, 후보 ${candidates.size}, 발행대상 ${toOrder.size}" +
-            "(매도 ${sells.size}/회수 ${recoverySells.size}/매수 ${fundedBuys.size}), 스킵 ${skips.size}, " +
-            "52주 차단 ${high52wBlockedEntries.size}, 성공 $ok"
+            "(매도 ${sells.size}/회수 ${recoverySells.size}/매수 ${fundedBuys.size}), 스킵 ${skips.size}, 성공 $ok"
         // 건별 실패는 격리하되, 낸 주문이 전부 실패하면 실행 자체를 실패로 남긴다 (예: 수능일 지연 개장 — 모의투자 장시작전)
         if (toOrder.isNotEmpty() && ok == 0) {
             throw LoggedFailureException("주문 ${toOrder.size}건 전부 실패(첫 사유: ${firstFailure?.take(150)}) — $summary")
@@ -267,7 +252,6 @@ class PaperTradeExecutionService(
         val targetRatios = mutableMapOf<String, Double?>()
         val seedPrices = mutableMapOf<String, Long>()
         val riskBlocked = mutableSetOf<String>()
-        val high52wBlocked = mutableMapOf<String, Double>()
         val pickK = mutableMapOf<String, Double>()
         val normalBlocked = RiskPreset.NORMAL.blockedCategories() // {정리매매, 투자위험}
         stockPickRepository.findAll().forEach { p ->
@@ -282,17 +266,13 @@ class PaperTradeExecutionService(
             p.ma5?.takeIf { it > 0 }?.let { seedPrices[cd] = it.toLong() }
             // ⑤-a 성향필터: NORMAL=정리매매/투자위험 종목은 신규 진입 차단(보유는 면제 — 별도 적용)
             if (normalBlocked.any { it.matches(p) }) riskBlocked += cd
-            // 52주 고점 −20% 넘게 빠진 종목은 신규 진입 차단 (보유분은 보유평가가 등급을 중립으로 동결)
-            p.distFromHigh52w?.takeIf { RecommendService.high52wBuyBlocked(it) }?.let { high52wBlocked[cd] = it }
         }
         val explicitHolds = mutableMapOf<String, String?>()
         val moduleHalfCodes = mutableSetOf<String>()
         val gradeTags = mutableMapOf<String, String>()
-        val gradedHoldings = mutableSetOf<String>()
         holdingGradeRepository.findByEvalDate(priorTradingDay).forEach { g ->
             val cd = normCd(g.stkCd) ?: return@forEach
             if (cd in holdings) {
-                gradedHoldings += cd
                 grades[cd] = g.type
                 targetRatios[cd] = g.targetWeightRatio
                 // 명시적 HOLD 만 회수 매도 대상 (평가 누락으로 기본 HOLD 처리된 종목은 제외).
@@ -303,10 +283,6 @@ class PaperTradeExecutionService(
                 g.evaluationReason?.takeIf { it.isNotBlank() }?.let { gradeTags[cd] = it }
             }
         }
-        // 보유인데 보유평가 행이 없어 추천 등급을 그대로 쓰는 종목도 52주 차단이면 추가 매수 없이 동결
-        holdings.keys
-            .filter { it !in gradedHoldings && it in high52wBlocked && (grades[it] == "BUY" || grades[it] == "STRONG_BUY") }
-            .forEach { grades[it] = "HOLD" }
         val lastCycles = holdings.keys.mapNotNull { cd ->
             paperFillRepository
                 .findFirstByStkCdAndSideInOrderByFillDateDescIdDesc(cd, CYCLE_SIDES)
@@ -318,7 +294,7 @@ class PaperTradeExecutionService(
             holdings = holdings, grades = grades, targetRatios = targetRatios,
             seedPrices = seedPrices, riskBlocked = riskBlocked, lastCycles = lastCycles,
             explicitHolds = explicitHolds, moduleHalfCodes = moduleHalfCodes, pickK = pickK,
-            gradeTags = gradeTags, high52wBlocked = high52wBlocked,
+            gradeTags = gradeTags,
         )
     }
 
@@ -542,9 +518,7 @@ class PaperTradeExecutionService(
      * 동시 보유 캡은 모의투자 수익률 검증 단계에서 표본 확보를 위해 10→20 으로 확장(2026-05-28).
      * 실투자 단계에서는 현금 비중 정책과 함께 재검토 예정.
      */
-    private fun buildOrderCandidates(
-        ctx: ExecContext,
-    ): Triple<List<OrderCandidate>, List<SkipCandidate>, List<High52wBlockedEntry>> {
+    private fun buildOrderCandidates(ctx: ExecContext): Pair<List<OrderCandidate>, List<SkipCandidate>> {
         val candidates = mutableListOf<OrderCandidate>()
 
         // 보유 종목 — 등급대로(HOLD/SELL/STRONG_SELL 등 전부). 목표비중(holding_grade volCap×block)도 전달.
@@ -573,33 +547,26 @@ class PaperTradeExecutionService(
                 compareBy({ if (ctx.grades[it] == "STRONG_BUY") 0 else 1 }, { -(ctx.pickK[it] ?: 0.0) })
             )
         val slotWaitSkips = mutableListOf<SkipCandidate>()
-        val high52wBlockedEntries = mutableListOf<High52wBlockedEntry>()
         var used = 0
         for (cd in newEntryCds) {
+            if (used >= newSlots + pendingExitSlots) break
             if (cd in ctx.riskBlocked) continue              // ⑤-a 정리매매/투자위험 → 신규 진입 차단
             val price = ctx.seedPrices[cd] ?: continue       // ma5 없으면 사이징 불가 → 스킵
             if (price <= 0L) continue
             val grade = ctx.grades.getValue(cd)
             val o = trancheCalculator.calculate(grade, 0L, price, ctx.nav, ctx.targetRatios[cd])
-            if (o.side != TrancheSide.BUY || o.qty <= 0L) continue
-            // 52주 고점 차단 — 슬롯을 쓰지 않고 다음 순위가 채운다. 다른 사유로 못 사는 종목은 위에서 걸러
-            // 이 기록이 "52주 차단으로 막힌 매수"만 세게 하고, 만석이어도 끝까지 돌며 차단 종목을 모두 기록한다.
-            val dist = ctx.high52wBlocked[cd]
-            if (dist != null) {
-                high52wBlockedEntries += High52wBlockedEntry(cd, grade, price, dist)
-                continue
+            if (o.side == TrancheSide.BUY && o.qty > 0L) {
+                if (used < newSlots) {
+                    candidates += OrderCandidate(cd, o.side, o.qty, grade, price, cycleIndex = 1)
+                } else {
+                    slotWaitSkips += SkipCandidate(
+                        cd, o.qty, price, grade, newEntry = true, cycleIndex = 1, slotWait = true,
+                    )
+                }
+                used++
             }
-            if (used >= newSlots + pendingExitSlots) continue   // 만석 — 남은 순위의 차단 기록을 위해 break 하지 않음
-            if (used < newSlots) {
-                candidates += OrderCandidate(cd, o.side, o.qty, grade, price, cycleIndex = 1)
-            } else {
-                slotWaitSkips += SkipCandidate(
-                    cd, o.qty, price, grade, newEntry = true, cycleIndex = 1, slotWait = true,
-                )
-            }
-            used++
         }
-        return Triple(candidates, slotWaitSkips, high52wBlockedEntries)
+        return candidates to slotWaitSkips
     }
 
     /**
