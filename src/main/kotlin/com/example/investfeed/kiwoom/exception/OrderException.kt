@@ -9,5 +9,5 @@ class PendingOrderException() : ExternalApiException(code = "ORDER_0004", messag
 class TradeFillsException() : ExternalApiException(code = "ORDER_0005", message = "체결내역 조회에 실패하였습니다.")
 class TradeHistoryException() : ExternalApiException(code = "ORDER_0007", message = "거래내역 조회에 실패하였습니다.")
 
-/** 주문 요청 후 응답을 받지 못함(시간 초과·연결 끊김 등). 키움이 접수했는지 알 수 없다 */
+/** 주문 요청 후 결과를 알 수 없음(시간 초과·연결 끊김·서버 오류 5xx 등). 키움이 접수했을 수도 있다 */
 class OrderResultUnknownException(cause: Throwable? = null) : ExternalApiException(code = "ORDER_0006", message = "주문 결과를 확인하지 못했습니다.", cause = cause)

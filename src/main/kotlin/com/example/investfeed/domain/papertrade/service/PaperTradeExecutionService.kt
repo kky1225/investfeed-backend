@@ -58,7 +58,7 @@ class PaperTradeExecutionService(
         private const val SECOND_PHASE_RETRY_MS = 30_000L // 시가 단일가 임의연장(~30초) + 반영 지연 감안
         private const val PHASE_FIRST = 1                 // paper_fill.phase — 1차 (개장 10분 전, 평소 08:50)
         private const val PHASE_SECOND = 2                // paper_fill.phase — 2차 (개장 1분 후, 평소 09:01. 잔여 차감 기준)
-        private const val CONFIRMED_BY_HISTORY_NOTE = "응답 없음, 주문 내역으로 확인"
+        private const val CONFIRMED_BY_HISTORY_NOTE = "주문 결과 불명, 주문 내역으로 확인"
     }
 
     private data class HeldPos(val qty: Long, val price: Long)
@@ -591,7 +591,7 @@ class PaperTradeExecutionService(
     private data class PlacedOrder(val orderNo: String?, val confirmedByHistory: Boolean)
 
     /**
-     * 주문을 낸다. 응답 없이 끝났으면(시간 초과 등) 키움이 접수했을 수 있어, 실패로 확정하기 전에 주문 내역을 확인한다.
+     * 주문을 낸다. 결과를 알 수 없으면(시간 초과·서버 오류 등) 키움이 접수했을 수 있어, 실패로 확정하기 전에 주문 내역을 확인한다.
      * 내역에 있으면 그 주문번호로 성공 처리하고, 없거나 확인 조회도 실패하면 예외를 던진다.
      */
     private fun placeOrder(req: KiwoomOrderReq, side: TrancheSide, today: LocalDate): PlacedOrder {
@@ -602,9 +602,9 @@ class PaperTradeExecutionService(
             val orderNo = try {
                 findUnrecordedOrderNo(req, side, today)
             } catch (ce: Exception) {
-                throw IllegalStateException("응답 없음, 주문 내역 확인 실패: ${ce.message}", ce)
-            } ?: throw IllegalStateException("응답 없음, 주문 내역에 없음", e)
-            log.warn { "응답 없이 끝난 주문을 주문 내역으로 확인: ${req.stk_cd} $side ${req.ord_qty}주 ord_no=$orderNo" }
+                throw IllegalStateException("주문 결과 불명, 주문 내역 확인 실패: ${ce.message}", ce)
+            } ?: throw IllegalStateException("주문 결과 불명, 주문 내역에 없음", e)
+            log.warn { "결과를 알 수 없던 주문을 주문 내역으로 확인: ${req.stk_cd} $side ${req.ord_qty}주 ord_no=$orderNo" }
             return PlacedOrder(orderNo, confirmedByHistory = true)
         }
     }
