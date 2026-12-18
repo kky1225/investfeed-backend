@@ -2,6 +2,7 @@ package com.example.investfeed.kiwoom.chart.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.domain.monitoring.service.ApiCallCounterService
@@ -75,7 +76,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "chartPage Error : chartType=$chartType" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=chartPage, chartType=$chartType" }
 
             throw ExternalApiFailureException(e)
         }
@@ -101,7 +102,7 @@ class StockChartClient(
                 .header("next-key", nextKey.orEmpty())
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .toEntity<T>()
                 .awaitSingleOrNull()
         }
@@ -113,7 +114,7 @@ class StockChartClient(
 
         val body = entity?.body
         if (body?.return_code != 0) {
-            log.error { "키움 API 응답 오류: api=chartPage, apiId=$apiId, return_code=${body?.return_code}, return_msg=${body?.return_msg}, req=$req, continued=$continued" }
+            log.apiResponseError(ApiProvider.KIWOOM) { "api=chartPage, apiId=$apiId, return_code=${body?.return_code}, return_msg=${body?.return_msg}, req=$req, continued=$continued" }
             throw StockChartPageException()
         }
 
@@ -137,11 +138,11 @@ class StockChartClient(
                 .header("api-id", "ka10080")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockChartMinuteRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=chartMinuteList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=chartMinuteList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockChartMinuteListException()
             }
 
@@ -153,7 +154,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "chartMinuteList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=chartMinuteList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -172,11 +173,11 @@ class StockChartClient(
                 .header("api-id", "ka10081")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockChartDayRes>() }
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=chartDayList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=chartDayList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockChartDayListException()
             }
 
@@ -188,7 +189,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "chartDayList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=chartDayList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -207,11 +208,11 @@ class StockChartClient(
                 .header("api-id", "ka10082")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockChartWeekRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=chartWeekList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=chartWeekList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockChartWeekListException()
             }
 
@@ -223,7 +224,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "chartWeekList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=chartWeekList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -242,11 +243,11 @@ class StockChartClient(
                 .header("api-id", "ka10083")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockChartMonthRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=chartMonthList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=chartMonthList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockChartMonthListException()
             }
 
@@ -258,7 +259,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "chartMonthList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=chartMonthList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -277,11 +278,11 @@ class StockChartClient(
                 .header("api-id", "ka10094")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockChartYearRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=chartYearList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=chartYearList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockChartYearListException()
             }
 
@@ -293,7 +294,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "chartYearList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=chartYearList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -312,11 +313,11 @@ class StockChartClient(
                 .header("api-id", "ka10064")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockChartInvestorRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockChartInvestor, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockChartInvestor, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockChartInvestorException()
             }
 
@@ -328,7 +329,7 @@ class StockChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockChartInvestor Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockChartInvestor" }
 
             throw ExternalApiFailureException(e)
         }

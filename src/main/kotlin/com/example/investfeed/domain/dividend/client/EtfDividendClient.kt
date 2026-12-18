@@ -3,11 +3,13 @@ package com.example.investfeed.domain.dividend.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.dividend.client.dto.EtfDividendApiItem
 import com.example.investfeed.domain.dividend.client.dto.EtfDividendApiResponse
 import com.example.investfeed.domain.dividend.exception.EtfDividendApiException
 import com.example.investfeed.domain.dividend.exception.EtfDividendResponseException
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.fasterxml.jackson.databind.ObjectMapper
 import mu.KotlinLogging
 import org.springframework.beans.factory.annotation.Qualifier
@@ -32,14 +34,14 @@ class EtfDividendClient(
                 .uri { it.path("/backend/get_all_dividends.php").queryParam("stock_code", stkCd).build() }
                 .header(HttpHeaders.REFERER, "https://search-etf.com/$stkCd")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("ETF 분배금"); throw EtfDividendApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.SEARCH_ETF); throw EtfDividendApiException() })
                 .awaitBodyOrNull<String>()
                 .orEmpty()
 
             val response = objectMapper.readValue(raw, EtfDividendApiResponse::class.java)
 
             if (response.status != "success") {
-                log.error { "ETF 분배금 API 응답 오류: status=${response.status}, stkCd=$stkCd" }
+                log.apiResponseError(ApiProvider.SEARCH_ETF) { "api=getDividendInfo, status=${response.status}, stkCd=$stkCd" }
                 throw EtfDividendResponseException()
             }
 
@@ -49,7 +51,7 @@ class EtfDividendClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "getDividendInfo Error: stkCd=$stkCd" }
+            log.apiFailure(e, ApiProvider.SEARCH_ETF) { "api=getDividendInfo, stkCd=$stkCd" }
             throw ExternalApiFailureException(e)
         }
     }

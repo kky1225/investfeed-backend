@@ -4,10 +4,12 @@ import com.example.investfeed.kiwoom.socket.KiwoomStreamClient
 import com.example.investfeed.kiwoom.socket.dto.StreamMarket
 import com.example.investfeed.kiwoom.socket.dto.StreamEntry
 import com.example.investfeed.common.util.DateUtil
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.failure
 import com.example.investfeed.domain.auth.repository.MemberRepository
 import com.example.investfeed.domain.holding.repository.BrokerRepository
 import com.example.investfeed.domain.holding.repository.MemberHoldingRepository
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.domain.monitoring.enum.SchedulerName
 import com.example.investfeed.domain.monitoring.service.SchedulerLogService
 import com.example.investfeed.global.holiday.HolidayService
@@ -147,7 +149,7 @@ class RecommendService(
                 )
             )
             if (res.return_code != 0) {
-                log.error { "외부 API 응답 오류: return_code=${res.return_code}, return_msg=${res.return_msg}" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockInvestor, return_code=${res.return_code}, return_msg=${res.return_msg}" }
                 pick.todayDirection = null
                 return null
             }

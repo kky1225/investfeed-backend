@@ -2,7 +2,9 @@ package com.example.investfeed.toss.account.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.toss.account.dto.res.TossAccount
 import com.example.investfeed.toss.account.dto.res.TossAccountListRes
 import com.example.investfeed.toss.annotation.TossToken
@@ -37,11 +39,11 @@ class TossAccountClient(
                 .uri("$DEFAULT_URL/api/v1/accounts")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.TOSS); throw TossApiException() })
                 .awaitBodyOrNull<TossAccountListRes>()
 
             return res?.result ?: run {
-                log.error { "토스 API 응답 오류: api=getAccounts" }
+                log.apiResponseError(ApiProvider.TOSS) { "api=getAccounts" }
                 throw TossAccountListException()
             }
         } catch (e: TossApiException) {
@@ -51,7 +53,7 @@ class TossAccountClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "toss getAccounts Error" }
+            log.apiFailure(e, ApiProvider.TOSS) { "api=getAccounts" }
             throw ExternalApiFailureException(e)
         }
     }

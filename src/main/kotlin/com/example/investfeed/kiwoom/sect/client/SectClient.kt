@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.sect.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -44,11 +46,11 @@ class SectClient(
                 .header("api-id", "ka10051")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectInvestorRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectInvestor, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectInvestor, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectInvestorException()
             }
 
@@ -60,7 +62,7 @@ class SectClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectInvestor Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectInvestor" }
 
             throw ExternalApiFailureException(e)
         }
@@ -79,8 +81,9 @@ class SectClient(
                 .header("api-id", "ka20001")
                 .bodyValue(req)
                 .awaitExchangeOrNull<KiwoomSectPriceNowRes> { res ->
-                    if (res.statusCode().isError) {
-                        res.logHttpError("키움")
+                    // 본문을 직접 읽어 예외에 상태 코드가 남지 않으므로 302 같은 이동 응답도 여기서 거른다
+                    if (!res.statusCode().is2xxSuccessful) {
+                        res.logHttpError(ApiProvider.KIWOOM)
                         throw KiwoomApiException()
                     }
 
@@ -88,7 +91,7 @@ class SectClient(
                 }
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectPriceNow, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectPriceNow, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectPriceNowException()
             }
 
@@ -100,7 +103,7 @@ class SectClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "sectNowPrice Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectPriceNow" }
 
             throw ExternalApiFailureException(e)
         }
@@ -128,11 +131,11 @@ class SectClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomSectPriceRes>().awaitSingleOrNull()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=sectPrice, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=sectPrice, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw SectPriceException()
                 }
 
@@ -162,7 +165,7 @@ class SectClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectPrice Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectPrice" }
 
             throw ExternalApiFailureException(e)
         }
@@ -181,11 +184,11 @@ class SectClient(
                 .header("api-id", "ka20003")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectIndexRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectIndexList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectIndexList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectIndexListException()
             }
 
@@ -197,7 +200,7 @@ class SectClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectIndexList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectIndexList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -216,11 +219,11 @@ class SectClient(
                 .header("api-id", "ka20009")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectIndexDailyRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectIndexDailyList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectIndexDailyList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectIndexDailyListException()
             }
 
@@ -232,7 +235,7 @@ class SectClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectIndexDailyList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectIndexDailyList" }
 
             throw ExternalApiFailureException(e)
         }

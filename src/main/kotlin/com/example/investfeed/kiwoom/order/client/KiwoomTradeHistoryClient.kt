@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.order.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.KiwoomApiException
@@ -57,14 +59,14 @@ class KiwoomTradeHistoryClient(
                     .header("next-key", nextKey.orEmpty())
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomTradeHistoryRes>()
                     .awaitSingleOrNull()
 
                 val body = entity?.body
                 if (body?.return_code != 0) {
                     // 개인 계좌 조회라 요청 값(종목·기간)은 남기지 않는다
-                    log.error { "키움 API 응답 오류: api=tradeHistory, return_code=${body?.return_code}, return_msg=${body?.return_msg}" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=tradeHistory, return_code=${body?.return_code}, return_msg=${body?.return_msg}" }
                     throw TradeHistoryException()
                 }
 
@@ -83,7 +85,7 @@ class KiwoomTradeHistoryClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "tradeHistory Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=tradeHistory" }
             throw ExternalApiFailureException(e)
         }
     }

@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.order.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomMockToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.DepositException
@@ -54,12 +56,12 @@ class MockAccountClient(
                 .header("api-id", "kt00001")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<KiwoomDepositRes>()
                 .block()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=deposit, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=deposit, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw DepositException()
             }
             return res
@@ -68,7 +70,7 @@ class MockAccountClient(
         } catch (e: DepositException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "mock deposit Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=deposit" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -83,12 +85,12 @@ class MockAccountClient(
                 .header("api-id", "kt00018")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<KiwoomHoldingRes>()
                 .block()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=holdingList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=holdingList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw HoldingListException()
             }
             return res
@@ -97,7 +99,7 @@ class MockAccountClient(
         } catch (e: HoldingListException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "mock holdingList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=holdingList" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -112,12 +114,12 @@ class MockAccountClient(
                 .header("api-id", "ka10074")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<KiwoomRealizedPnlRes>()
                 .block()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=realizedPnl, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=realizedPnl, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw RealizedPnlException()
             }
             return res
@@ -126,7 +128,7 @@ class MockAccountClient(
         } catch (e: RealizedPnlException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "mock realizedPnl Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=realizedPnl" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -145,12 +147,12 @@ class MockAccountClient(
                 .header("api-id", "kt00007")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<KiwoomTradeFillsRes>()
                 .block()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=tradeFills, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=tradeFills, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw TradeFillsException()
             }
 
@@ -160,7 +162,7 @@ class MockAccountClient(
         } catch (e: TradeFillsException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "mock tradeFills Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=tradeFills" }
             throw ExternalApiFailureException(e)
         }
     }

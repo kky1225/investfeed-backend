@@ -2,13 +2,17 @@ package com.example.investfeed.toss.auth.service
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
+import com.example.investfeed.common.util.ExternalApiArea
+import com.example.investfeed.common.util.ExternalApiErrorKind
 import com.example.investfeed.common.util.apiFailure
-import com.example.investfeed.common.util.failure
+import com.example.investfeed.common.util.apiResponseError
+import com.example.investfeed.common.util.externalApiErrorTitle
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.auth.exception.ApiKeyNotFoundException
 import com.example.investfeed.domain.auth.exception.InvalidApiKeyException
 import com.example.investfeed.domain.auth.repository.MemberApiKeyRepository
 import com.example.investfeed.domain.holding.repository.BrokerRepository
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.global.constant.RedisKeyPrefix
 import com.example.investfeed.toss.auth.dto.res.TossAccessTokenRes
 import com.example.investfeed.toss.exception.TossAccessTokenException
@@ -82,7 +86,7 @@ class TossAuthClient(
             throw e
         } catch (e: Exception) {
             // Redis 오류 등 아직 기록되지 않은 예외만 남는다
-            log.failure(e) { "tossAccessToken 실패 (loginId=$loginId)" }
+            log.apiFailure(e, ApiProvider.TOSS, ExternalApiArea.TOKEN) { "api=accessToken, loginId=$loginId" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -111,7 +115,7 @@ class TossAuthClient(
 
             val token = res?.access_token
             if (token.isNullOrBlank()) {
-                log.error { "tossAccessToken failed: access_token 없음, loginId=$loginId" }
+                log.apiResponseError(ApiProvider.TOSS, ExternalApiArea.TOKEN) { "api=refreshToken, access_token 없음, loginId=$loginId" }
                 throw TossAccessTokenException()
             }
 
@@ -122,12 +126,15 @@ class TossAuthClient(
             log.info { "토스 토큰 재발급: loginId=$loginId, redisKey=$redisKey, TTL ${ttl.toMinutes()}분" }
         } catch (e: TossTokenRejectedException) {
             // body·Basic 두 방식 모두 거부 → 등록된 키가 더 이상 유효하지 않다
-            log.error { "tossRefreshToken 거부 (loginId=$loginId): status=${e.status}" }
+            log.error {
+                "${externalApiErrorTitle(ApiProvider.TOSS, ExternalApiErrorKind.HTTP, ExternalApiArea.TOKEN)}: " +
+                    "api=refreshToken, 키 거부, status=${e.status}, loginId=$loginId"
+            }
             throw TossAccessTokenException()
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "tossRefreshToken 실패 (loginId=$loginId)" }
+            log.apiFailure(e, ApiProvider.TOSS, ExternalApiArea.TOKEN) { "api=refreshToken, loginId=$loginId" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -147,7 +154,7 @@ class TossAuthClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "토스 키 검증 실패" }
+            log.apiFailure(e, ApiProvider.TOSS, ExternalApiArea.TOKEN) { "api=validateApiKey" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -185,7 +192,7 @@ class TossAuthClient(
             .onStatus({ it == HttpStatus.UNAUTHORIZED || it == HttpStatus.BAD_REQUEST }, { res ->
                 throw TossTokenRejectedException(res.statusCode().value())
             })
-            .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossAccessTokenException() })
+            .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.TOSS); throw TossAccessTokenException() })
             .bodyToMono<TossAccessTokenRes>()
             .block()
     }

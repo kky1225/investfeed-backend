@@ -2,7 +2,9 @@ package com.example.investfeed.feargreed.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.feargreed.dto.res.FearGreedApiRes
 import com.example.investfeed.feargreed.exception.FearGreedApiException
 import com.example.investfeed.feargreed.exception.FearGreedResponseException
@@ -24,12 +26,12 @@ class FearGreedClient(
             val res = fearGreedWebClient.get()
                 .uri { it.path("/fng/").queryParam("limit", limit).build() }
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("Fear&Greed"); throw FearGreedApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.FEAR_GREED); throw FearGreedApiException() })
                 .bodyToMono<FearGreedApiRes>()
                 .block()
 
             if (res?.data == null) {
-                log.error { "Fear&Greed API 응답 오류: limit=$limit" }
+                log.apiResponseError(ApiProvider.FEAR_GREED) { "api=getFearGreedIndex, limit=$limit" }
                 throw FearGreedResponseException()
             }
 
@@ -39,7 +41,7 @@ class FearGreedClient(
         } catch (e: FearGreedResponseException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "getFearGreedIndex Error" }
+            log.apiFailure(e, ApiProvider.FEAR_GREED) { "api=getFearGreedIndex, limit=$limit" }
 
             throw ExternalApiFailureException(e)
         }

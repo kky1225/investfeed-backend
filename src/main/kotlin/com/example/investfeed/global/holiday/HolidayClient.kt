@@ -3,7 +3,9 @@ package com.example.investfeed.global.holiday
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.global.holiday.dto.HolidayApiResponse
 import com.example.investfeed.global.holiday.exception.HolidayApiException
 import com.example.investfeed.global.holiday.exception.HolidayInfoException
@@ -50,7 +52,7 @@ class HolidayClient(
             val raw = holidayWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("공휴일", secrets = listOf(encodedKey)); throw HolidayApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.PUBLIC_DATA_HOLIDAY, secrets = listOf(encodedKey)); throw HolidayApiException() })
                 .bodyToMono(String::class.java)
                 .block()
                 .orEmpty()
@@ -59,7 +61,7 @@ class HolidayClient(
 
             val resultCode = response.response?.header?.resultCode
             if (resultCode != "00") {
-                log.error { "공휴일 API 응답 오류: resultCode=$resultCode, resultMsg=${response.response?.header?.resultMsg}, year=$year" }
+                log.apiResponseError(ApiProvider.PUBLIC_DATA_HOLIDAY) { "api=getHolidayInfos, resultCode=$resultCode, resultMsg=${response.response?.header?.resultMsg}, year=$year" }
                 throw HolidayInfoException()
             }
 
@@ -67,7 +69,9 @@ class HolidayClient(
 
             val totalCount = response.response.body?.totalCount
             if (totalCount != null && totalCount > items.size) {
-                log.error { "공휴일 API 응답 누락: ${year}년 totalCount=$totalCount, 수신=${items.size} (numOfRows=$NUM_OF_ROWS)" }
+                log.apiResponseError(ApiProvider.PUBLIC_DATA_HOLIDAY) {
+                    "api=getHolidayInfos, 항목 누락, year=$year, totalCount=$totalCount, 수신=${items.size}, numOfRows=$NUM_OF_ROWS"
+                }
                 throw HolidayInfoException()
             }
 
@@ -77,7 +81,7 @@ class HolidayClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e, secretInUrl = true) { "getHolidayInfos Error: year=$year" }
+            log.apiFailure(e, ApiProvider.PUBLIC_DATA_HOLIDAY, secretInUrl = true) { "api=getHolidayInfos, year=$year" }
             throw ExternalApiFailureException()
         }
     }

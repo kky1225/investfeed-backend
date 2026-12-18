@@ -2,7 +2,9 @@ package com.example.investfeed.toss.market.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.toss.annotation.TossToken
 import com.example.investfeed.toss.auth.service.TossAuthClient
 import com.example.investfeed.toss.exception.TossApiException
@@ -40,11 +42,11 @@ class TossMarketClient(
                 .uri("$DEFAULT_URL/api/v1/candles?symbol={symbol}&interval=1d&count={count}", symbol, count)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.TOSS); throw TossApiException() })
                 .awaitBodyOrNull<TossCandleRes>()
 
             if (res?.result == null) {
-                log.error { "토스 API 응답 오류: api=dailyCandles, symbol=$symbol" }
+                log.apiResponseError(ApiProvider.TOSS) { "api=dailyCandles, symbol=$symbol" }
                 throw TossCandleException()
             }
             return res
@@ -55,7 +57,7 @@ class TossMarketClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "toss dailyCandles Error: symbol=$symbol" }
+            log.apiFailure(e, ApiProvider.TOSS) { "api=dailyCandles, symbol=$symbol" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -70,11 +72,11 @@ class TossMarketClient(
                 .uri("$DEFAULT_URL/api/v1/stocks/all?market={market}", market)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.TOSS); throw TossApiException() })
                 .awaitBodyOrNull<TossListedStockRes>()
 
             if (res?.result == null) {
-                log.error { "토스 API 응답 오류: api=listedStocks, market=$market" }
+                log.apiResponseError(ApiProvider.TOSS) { "api=listedStocks, market=$market" }
                 throw TossListedStockException()
             }
             return res
@@ -85,7 +87,7 @@ class TossMarketClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "toss listedStocks Error: market=$market" }
+            log.apiFailure(e, ApiProvider.TOSS) { "api=listedStocks, market=$market" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -99,11 +101,11 @@ class TossMarketClient(
                 .uri("$DEFAULT_URL/api/v1/market-calendar/US")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.TOSS); throw TossApiException() })
                 .awaitBodyOrNull<TossUsMarketCalendarRes>()
 
             if (res?.result == null) {
-                log.error { "토스 API 응답 오류: api=usMarketCalendar" }
+                log.apiResponseError(ApiProvider.TOSS) { "api=usMarketCalendar" }
                 throw TossMarketCalendarException()
             }
             return res
@@ -114,7 +116,7 @@ class TossMarketClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "toss usMarketCalendar Error" }
+            log.apiFailure(e, ApiProvider.TOSS) { "api=usMarketCalendar" }
             throw ExternalApiFailureException(e)
         }
     }

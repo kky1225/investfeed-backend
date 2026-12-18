@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.us.exchange.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -40,12 +42,12 @@ class UsExchangeClient(
                 .header("api-id", "ust31301")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<KiwoomUsExchangeRateRes>()
                 .block()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=usExchangeRate, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=usExchangeRate, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw UsExchangeRateException()
             }
 
@@ -55,7 +57,7 @@ class UsExchangeClient(
         } catch (e: UsExchangeRateException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "usExchangeRate Error : exchTp=${req.exch_tp}" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usExchangeRate, exchTp=${req.exch_tp}" }
 
             throw ExternalApiFailureException(e)
         }

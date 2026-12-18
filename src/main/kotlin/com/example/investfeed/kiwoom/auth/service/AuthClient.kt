@@ -3,7 +3,10 @@ package com.example.investfeed.kiwoom.auth.service
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.ExternalApiArea
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.domain.auth.repository.MemberApiKeyRepository
 import com.example.investfeed.domain.holding.repository.BrokerRepository
 import com.example.investfeed.kiwoom.auth.dto.req.AccessTokenReq
@@ -81,7 +84,7 @@ class AuthClient(
             // refreshToken·logHttpError 가 이미 기록한 실패 (잠금 대기 후 재귀 호출에서 올라온 것 포함) → 그대로 전달
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "accessToken 실패 (loginId=$loginId)" }
+            log.apiFailure(e, ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=accessToken, loginId=$loginId" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -138,12 +141,12 @@ class AuthClient(
                     )
                 )
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<AccessTokenRes>()
                 .block()
 
             if (accessTokenRes?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=refreshToken, return_code=${accessTokenRes?.return_code}, return_msg=${accessTokenRes?.return_msg}, loginId=$loginId" }
+                log.apiResponseError(ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=refreshToken, return_code=${accessTokenRes?.return_code}, return_msg=${accessTokenRes?.return_msg}, loginId=$loginId" }
                 throw AccessTokenException()
             }
 
@@ -157,7 +160,7 @@ class AuthClient(
         } catch (e: AccessTokenException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "refreshToken 실패 (loginId=$loginId)" }
+            log.apiFailure(e, ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=refreshToken, loginId=$loginId" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -207,7 +210,7 @@ class AuthClient(
             throw e
         } catch (e: Exception) {
             // 모의 키 미설정(RuntimeException)·Redis 오류 등 아직 기록되지 않은 실패는 여기서 error 1건
-            log.apiFailure(e) { "accessTokenMock 실패 (loginId=$loginId)" }
+            log.apiFailure(e, ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=accessTokenMock, loginId=$loginId" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -237,12 +240,12 @@ class AuthClient(
                 .uri("$MOCK_URL/oauth2/token")
                 .bodyValue(AccessTokenReq(appkey = appKey, secretkey = secretKey))
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<AccessTokenRes>()
                 .block()
 
             if (accessTokenRes?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=refreshTokenMock, return_code=${accessTokenRes?.return_code}, return_msg=${accessTokenRes?.return_msg}, loginId=$loginId" }
+                log.apiResponseError(ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=refreshTokenMock, return_code=${accessTokenRes?.return_code}, return_msg=${accessTokenRes?.return_msg}, loginId=$loginId" }
                 throw AccessTokenException()
             }
 
@@ -256,7 +259,7 @@ class AuthClient(
         } catch (e: AccessTokenException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "refreshTokenMock 실패 (loginId=$loginId)" }
+            log.apiFailure(e, ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=refreshTokenMock, loginId=$loginId" }
             throw ExternalApiFailureException(e)
         }
     }
@@ -267,16 +270,25 @@ class AuthClient(
     private fun getMockLockKey(): String = "${LOCK_KEY_PREFIX}mock"
 
     fun validateApiKey(appKey: String, secretKey: String) {
-        val res = kiwoomWebClient.post()
-            .uri("$DEFAULT_URL/oauth2/token")
-            .bodyValue(AccessTokenReq(appkey = appKey, secretkey = secretKey))
-            .retrieve()
-            .bodyToMono<AccessTokenRes>()
-            .block()
+        try {
+            val res = kiwoomWebClient.post()
+                .uri("$DEFAULT_URL/oauth2/token")
+                .bodyValue(AccessTokenReq(appkey = appKey, secretkey = secretKey))
+                .retrieve()
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
+                .bodyToMono<AccessTokenRes>()
+                .block()
 
-        if (res?.return_code != 0) {
-            log.warn { "키움 API 응답 오류: api=validateApiKey, return_code=${res?.return_code}, return_msg=${res?.return_msg}" }
-            throw InvalidApiKeyException()
+            if (res?.return_code != 0) {
+                // 회원이 잘못 입력한 키라 warn
+                log.warn { "키움 키 검증 실패: api=validateApiKey, return_code=${res?.return_code}, return_msg=${res?.return_msg}" }
+                throw InvalidApiKeyException()
+            }
+        } catch (e: InvestFeedException) {
+            throw e
+        } catch (e: Exception) {
+            log.apiFailure(e, ApiProvider.KIWOOM, ExternalApiArea.TOKEN) { "api=validateApiKey" }
+            throw ExternalApiFailureException(e)
         }
     }
 

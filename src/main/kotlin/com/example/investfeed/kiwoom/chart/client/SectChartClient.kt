@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.chart.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.chart.dto.sect.req.SectChartDayListReq
 import com.example.investfeed.kiwoom.chart.dto.sect.req.SectChartMinuteListReq
@@ -60,11 +62,11 @@ class SectChartClient(
                 .header("api-id", "ka20005")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectChartMinuteRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectChartMinuteList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectChartMinuteList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectChartMinuteListException()
             }
 
@@ -80,7 +82,7 @@ class SectChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectChartMinuteList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectChartMinuteList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -99,11 +101,11 @@ class SectChartClient(
                 .header("api-id", "ka20006")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectChartDayRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectChartDayList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectChartDayList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectChartDayListException()
             }
 
@@ -115,7 +117,7 @@ class SectChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectChartDayList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectChartDayList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -134,11 +136,11 @@ class SectChartClient(
                 .header("api-id", "ka20007")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectChartWeekRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectChartWeekList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectChartWeekList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectChartWeekListException()
             }
 
@@ -150,7 +152,7 @@ class SectChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectChartWeekList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectChartWeekList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -169,11 +171,11 @@ class SectChartClient(
                 .header("api-id", "ka20008")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectChartMonthRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectChartMonthList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectChartMonthList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectChartMonthListException()
             }
 
@@ -185,7 +187,7 @@ class SectChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectChartMonthList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectChartMonthList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -204,11 +206,11 @@ class SectChartClient(
                 .header("api-id", "ka20019")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectChartYearRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectChartYearList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectChartYearList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectChartYearListException()
             }
 
@@ -220,7 +222,7 @@ class SectChartClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectChartYearList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectChartYearList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -261,7 +263,7 @@ class SectChartClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "sectChartPage Error : chartType=$chartType" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectChartPage, chartType=$chartType" }
 
             throw ExternalApiFailureException(e)
         }
@@ -285,13 +287,13 @@ class SectChartClient(
             .header("next-key", nextKey.orEmpty())
             .bodyValue(req)
             .retrieve()
-            .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+            .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
             .toEntity<T>()
             .awaitSingleOrNull()
 
         val body = entity?.body
         if (body?.return_code != 0) {
-            log.error { "키움 API 응답 오류: api=sectChartPage, apiId=$apiId, return_code=${body?.return_code}, return_msg=${body?.return_msg}, req=$req, continued=$continued" }
+            log.apiResponseError(ApiProvider.KIWOOM) { "api=sectChartPage, apiId=$apiId, return_code=${body?.return_code}, return_msg=${body?.return_msg}, req=$req, continued=$continued" }
             throw SectChartPageException()
         }
 

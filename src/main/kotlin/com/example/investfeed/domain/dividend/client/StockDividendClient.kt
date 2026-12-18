@@ -3,11 +3,13 @@ package com.example.investfeed.domain.dividend.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.dividend.client.dto.DividendApiItem
 import com.example.investfeed.domain.dividend.client.dto.DividendApiResponse
 import com.example.investfeed.domain.dividend.exception.StockDividendApiException
 import com.example.investfeed.domain.dividend.exception.StockDividendResponseException
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.fasterxml.jackson.databind.ObjectMapper
 import mu.KotlinLogging
 import org.springframework.beans.factory.annotation.Qualifier
@@ -40,14 +42,14 @@ class StockDividendClient(
             val raw = stockDividendWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("주식 배당", secrets = listOf(encodedKey)); throw StockDividendApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.PUBLIC_DATA_DIVIDEND, secrets = listOf(encodedKey)); throw StockDividendApiException() })
                 .bodyToMono(String::class.java)
                 .block()
                 .orEmpty()
 
             val response = objectMapper.readValue(raw, DividendApiResponse::class.java)
             val body = response.response?.body ?: run {
-                log.error { "주식 배당 API 응답 본문 없음: pageNo=$pageNo, raw=${raw.take(500)}" }
+                log.apiResponseError(ApiProvider.PUBLIC_DATA_DIVIDEND) { "api=getDividendInfo, 본문 없음, pageNo=$pageNo, raw=${raw.take(500)}" }
                 throw StockDividendResponseException()
             }
 
@@ -58,7 +60,7 @@ class StockDividendClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e, secretInUrl = true) { "getDividendInfo Error: pageNo=$pageNo" }
+            log.apiFailure(e, ApiProvider.PUBLIC_DATA_DIVIDEND, secretInUrl = true) { "api=getDividendInfo, pageNo=$pageNo" }
             throw ExternalApiFailureException()
         }
     }

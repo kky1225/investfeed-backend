@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.us.rank.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -54,12 +56,12 @@ class UsRankClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomUsStockTradeValueListRes>()
                     .block()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=usStockTradeValueList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=usStockTradeValueList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw UsStockTradeValueListException()
                 }
 
@@ -86,7 +88,7 @@ class UsRankClient(
         }catch (e: UsStockTradeValueListException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "usStockTradeValueList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usStockTradeValueList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -114,12 +116,12 @@ class UsRankClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomUsStockTradeVolumeListRes>()
                     .block()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=usStockTradeVolumeList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=usStockTradeVolumeList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw UsStockTradeVolumeListException()
                 }
 
@@ -146,7 +148,7 @@ class UsRankClient(
         }catch(e: UsStockTradeVolumeListException){
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "usStockTradeVolumeList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usStockTradeVolumeList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -174,12 +176,12 @@ class UsRankClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomUsSurgeTradeVolumeListRes>()
                     .block()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=usStockSurgeTradeVolumeList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=usStockSurgeTradeVolumeList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw UsSurgeTradeVolumeListException()
                 }
 
@@ -206,7 +208,7 @@ class UsRankClient(
         }catch(e: UsSurgeTradeVolumeListException){
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "usStockSurgeTradeVolumeList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usStockSurgeTradeVolumeList" }
 
             throw ExternalApiFailureException(e)
         }

@@ -41,7 +41,7 @@
 ## Kotlin 코드 스타일
 - 컬렉션 처리는 Kotlin 컬렉션 함수 사용 (map, filter, flatMap 등). Java Stream 사용 금지
 - 최신 Kotlin 문법 적용 (data class, sealed class, scope function 등)
-- 실패 1건에 error 로그 1건: 처음 알아챈 곳(외부 API는 호출 클래스·공통 필터)만 log.error, 넘겨받은 catch는 log.failure(e)(AlreadyLogged 표시가 있으면 warn), 외부 API 호출 클래스의 마지막 catch는 log.apiFailure(e) + ExternalApiFailureException (common/util/ErrorLogging.kt)
+- 실패 1건에 error 로그 1건: 처음 알아챈 곳(외부 API는 호출 클래스·공통 필터)만 log.error, 넘겨받은 catch는 log.failure(e)(AlreadyLogged 표시가 있으면 warn), 외부 API 호출 클래스의 마지막 catch는 log.apiFailure(e, ApiProvider.X) + ExternalApiFailureException (common/util/ErrorLogging.kt·ExternalApiLogging.kt)
 - catch는 두 가지만: 받아서 끝내고 계속 진행하는 catch는 log.failure(e), 위로 올릴 실패는 catch를 두지 않음(기록하고 다시 던지기 금지 — SchedulerLogService.execute·ExceptionAdviceController가 1건 기록)
 - 로그 레벨: error=실패, warn=경고(이미 기록된 실패·회원 키 문제·비정상 종료·복구), info=성공(작업 1건에 1건), debug=그 밖의 전부(시작·진행·건별 상세·호출 상세)
 - 성공 info 는 정해진 곳에서만: 스케줄러는 SchedulerLogService.execute 가 끝날 때 1건(본문은 report("요약")으로 넘김, FAST 는 요약이 있을 때만 debug, 실행 안 함은 schedulerLogService.skip), 화면·비서 요청은 RequestLogInterceptor 가 1건(변경 요청만 info, 조회는 debug), 외부 API 호출 상세는 ApiCallMetricsFilter 가 debug 1건. 그 밖에 info 를 쓰는 곳은 토큰 재발급·기동 시 1회 작업·관리자 일괄 작업 완료처럼 한 번 일어나는 사건뿐

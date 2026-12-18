@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.us.sect.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -45,12 +47,12 @@ class UsSectClient(
                 .header("api-id", "usa23000")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono<KiwoomUsSectPerformanceListRes>()
                 .block()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=usSectPerformanceList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=usSectPerformanceList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw UsSectPerformanceListException()
             }
 
@@ -60,7 +62,7 @@ class UsSectClient(
         } catch (e: UsSectPerformanceListException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "usSectPerformanceList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usSectPerformanceList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -88,12 +90,12 @@ class UsSectClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomUsSectStockListRes>()
                     .block()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=usSectStockList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=usSectStockList, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw UsSectStockListException()
                 }
 
@@ -120,7 +122,7 @@ class UsSectClient(
         } catch (e: UsSectStockListException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "usSectStockList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usSectStockList" }
 
             throw ExternalApiFailureException(e)
         }

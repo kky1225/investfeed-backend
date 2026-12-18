@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.rank.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -40,12 +42,12 @@ class RankClient(
                 .header("api-id", "ka10032")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono(KiwoomStockTradeValueListRes::class.java)
                 .block()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockTradeValueList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockTradeValueList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockTradeValueListException()
             }
 
@@ -55,7 +57,7 @@ class RankClient(
         }catch (e: StockTradeValueListException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockTradeValueList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockTradeValueList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -74,12 +76,12 @@ class RankClient(
                 .header("api-id", "ka10030")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono(KiwoomStockTradeVolumeListRes::class.java)
                 .block()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockTradeVolumeList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockTradeVolumeList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockTradeVolumeListException()
             }
 
@@ -89,7 +91,7 @@ class RankClient(
         }catch(e: StockTradeVolumeListException){
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockTradeVolumeList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockTradeVolumeList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -108,12 +110,12 @@ class RankClient(
                 .header("api-id", "ka10023")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono(KiwoomSurgeTradeVolumeListRes::class.java)
                 .block()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockSurgeTradeVolumeList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockSurgeTradeVolumeList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockSurgeTradeVolumeListException()
             }
 
@@ -123,7 +125,7 @@ class RankClient(
         }catch(e: StockSurgeTradeVolumeListException){
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockSurgeTradeVolumeList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockSurgeTradeVolumeList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -142,12 +144,12 @@ class RankClient(
                 .header("api-id", "ka10065")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .bodyToMono(KiwoomInvestorTradeDailyRes::class.java)
                 .block()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=investorTradeDaily, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=investorTradeDaily, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw InvestorTradeDailyException()
             }
 
@@ -157,7 +159,7 @@ class RankClient(
         } catch(e: InvestorTradeDailyException){
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "investorTradeDaily Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=investorTradeDaily" }
 
             throw ExternalApiFailureException(e)
         }
@@ -185,12 +187,12 @@ class RankClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomInvestorTradeRes>()
                     .block()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=investorTrade, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=investorTrade, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw InvestorTradeException()
                 }
 
@@ -217,7 +219,7 @@ class RankClient(
         } catch(e: InvestorTradeException){
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "investorTrade Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=investorTrade" }
 
             throw ExternalApiFailureException(e)
         }

@@ -1,8 +1,12 @@
 package com.example.investfeed.pressrelease.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
+import com.example.investfeed.common.util.ExternalApiErrorKind
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
+import com.example.investfeed.common.util.externalApiErrorTitle
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.pressrelease.dto.res.PressReleaseItem
 import com.example.investfeed.pressrelease.exception.PressReleaseApiException
 import com.example.investfeed.pressrelease.exception.PressReleaseResponseException
@@ -66,12 +70,12 @@ class PressReleaseClient(
             val res = pressReleaseWebClient.get()
                 .uri(url)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError(label); throw PressReleaseApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.PRESS_RELEASE, detail = label); throw PressReleaseApiException() })
                 .bodyToMono<String>()
                 .block()
 
             if (res.isNullOrBlank()) {
-                log.error { "PressRelease 응답 없음 ($label)" }
+                log.apiResponseError(ApiProvider.PRESS_RELEASE) { "$label, 응답 없음" }
                 throw PressReleaseResponseException()
             }
 
@@ -81,7 +85,7 @@ class PressReleaseClient(
         } catch (e: PressReleaseResponseException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "PressRelease fetch Error ($label)" }
+            log.apiFailure(e, ApiProvider.PRESS_RELEASE) { label }
 
             throw ExternalApiFailureException(e)
         }
@@ -96,7 +100,7 @@ class PressReleaseClient(
         val items = try {
             factory.newDocumentBuilder().parse(InputSource(StringReader(xml.removePrefix("﻿")))).getElementsByTagName("item")
         } catch (e: Exception) {
-            log.error(e) { "PressRelease RSS 해석 실패 ($label): ${xml.take(200)}" }
+            log.error(e) { "${externalApiErrorTitle(ApiProvider.PRESS_RELEASE, ExternalApiErrorKind.PARSE)}: $label, body=${xml.take(200)}" }
             throw PressReleaseResponseException()
         }
         return (0 until items.length).mapNotNull { i ->

@@ -2,8 +2,12 @@ package com.example.investfeed.fred.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
+import com.example.investfeed.common.util.ExternalApiErrorKind
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
+import com.example.investfeed.common.util.externalApiErrorTitle
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.fred.dto.res.FredReleaseDatesRes
 import com.example.investfeed.fred.dto.res.FredSeriesRes
 import com.example.investfeed.fred.dto.res.FredVintageDatesRes
@@ -58,7 +62,7 @@ class FredClient(
             val text = body.replace(SCRIPT_STYLE, " ").replace(TAG, " ").replace(WS, " ").trim().take(500)
             val summary = "status=${res.statusCode}, headers=[$headers], title=$title, text=$text"
             log.warn { "FRED HTML 응답 원문: api=$api, body=${body.take(3000)}" }
-            log.error { "FRED 가 JSON 대신 HTML 을 반환: api=$api, $summary" }
+            log.error { "${externalApiErrorTitle(ApiProvider.FRED, ExternalApiErrorKind.PARSE)}: api=$api, JSON 대신 HTML 을 반환, $summary" }
             throw FredHtmlResponseException(summary)
         }
         return objectMapper.readValue(body, T::class.java)
@@ -96,13 +100,13 @@ class FredClient(
                     uriBuilder.build()
                 }
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("FRED", secrets = listOf(apiKey)); throw FredApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.FRED, secrets = listOf(apiKey)); throw FredApiException() })
                 .toEntity(String::class.java)
                 .block()
                 .let { parseJson<FredSeriesRes>("getSeriesObservations", it) }
 
             if (res?.observations == null) {
-                log.error { "FRED API 응답 오류: api=getSeriesObservations, seriesId=$seriesId" }
+                log.apiResponseError(ApiProvider.FRED) { "api=getSeriesObservations, seriesId=$seriesId" }
                 throw FredSeriesObservationsException()
             }
 
@@ -110,7 +114,7 @@ class FredClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e, secretInUrl = true) { "getSeriesObservations 실패 (seriesId=$seriesId)" }
+            log.apiFailure(e, ApiProvider.FRED, secretInUrl = true) { "api=getSeriesObservations, seriesId=$seriesId" }
             throw ExternalApiFailureException()
         }
     }
@@ -140,13 +144,13 @@ class FredClient(
                     uriBuilder.build()
                 }
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("FRED", secrets = listOf(apiKey)); throw FredApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.FRED, secrets = listOf(apiKey)); throw FredApiException() })
                 .toEntity(String::class.java)
                 .block()
                 .let { parseJson<FredReleaseDatesRes>("getReleaseDatesByReleaseId", it) }
 
             if (res?.release_dates == null) {
-                log.error { "FRED API 응답 오류: api=getReleaseDatesByReleaseId, releaseId=$releaseId" }
+                log.apiResponseError(ApiProvider.FRED) { "api=getReleaseDatesByReleaseId, releaseId=$releaseId" }
                 throw FredReleaseDatesException()
             }
 
@@ -154,7 +158,7 @@ class FredClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e, secretInUrl = true) { "getReleaseDatesByReleaseId 실패 (releaseId=$releaseId)" }
+            log.apiFailure(e, ApiProvider.FRED, secretInUrl = true) { "api=getReleaseDatesByReleaseId, releaseId=$releaseId" }
             throw ExternalApiFailureException()
         }
     }
@@ -177,13 +181,13 @@ class FredClient(
                     uriBuilder.build()
                 }
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("FRED", secrets = listOf(apiKey)); throw FredApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.FRED, secrets = listOf(apiKey)); throw FredApiException() })
                 .toEntity(String::class.java)
                 .block()
                 .let { parseJson<FredVintageDatesRes>("getSeriesVintageDates", it) }
 
             if (res?.vintage_dates == null) {
-                log.error { "FRED API 응답 오류: api=getSeriesVintageDates, seriesId=$seriesId" }
+                log.apiResponseError(ApiProvider.FRED) { "api=getSeriesVintageDates, seriesId=$seriesId" }
                 throw FredVintageDatesException()
             }
 
@@ -191,7 +195,7 @@ class FredClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e, secretInUrl = true) { "getSeriesVintageDates 실패 (seriesId=$seriesId)" }
+            log.apiFailure(e, ApiProvider.FRED, secretInUrl = true) { "api=getSeriesVintageDates, seriesId=$seriesId" }
             throw ExternalApiFailureException()
         }
     }

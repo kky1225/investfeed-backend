@@ -2,7 +2,9 @@ package com.example.investfeed.toss.order.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.toss.annotation.TossToken
 import com.example.investfeed.toss.auth.service.TossAuthClient
 import com.example.investfeed.toss.exception.TossApiException
@@ -61,11 +63,11 @@ class TossOrderClient(
                     .header(HttpHeaders.AUTHORIZATION, "Bearer $accessToken")
                     .header("X-Tossinvest-Account", accountSeq.toString())
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("토스"); throw TossApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.TOSS); throw TossApiException() })
                     .awaitBodyOrNull<TossOrderListRes>()
                     ?.result
                     ?: run {
-                        log.error { "토스 API 응답 오류: api=closedOrders" }
+                        log.apiResponseError(ApiProvider.TOSS) { "api=closedOrders" }
                         throw TossOrderListException()
                     }
 
@@ -83,7 +85,7 @@ class TossOrderClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "toss closedOrders Error" }
+            log.apiFailure(e, ApiProvider.TOSS) { "api=closedOrders" }
             throw ExternalApiFailureException(e)
         }
     }

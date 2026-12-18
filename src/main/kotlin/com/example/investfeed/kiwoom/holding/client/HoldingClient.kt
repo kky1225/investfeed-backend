@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.holding.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.holding.dto.req.KiwoomDepositReq
 import com.example.investfeed.kiwoom.holding.dto.req.KiwoomHoldingReq
@@ -44,11 +46,11 @@ class HoldingClient(
                 .header("api-id", "kt00018")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomHoldingRes>()
 
             if (res == null || res.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=holdingList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=holdingList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw HoldingListException()
             }
 
@@ -60,7 +62,7 @@ class HoldingClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "holdingList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=holdingList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -79,11 +81,11 @@ class HoldingClient(
                 .header("api-id", "kt00001")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomDepositRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=deposit, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=deposit, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw DepositException()
             }
 
@@ -95,7 +97,7 @@ class HoldingClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "deposit Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=deposit" }
 
             throw ExternalApiFailureException(e)
         }

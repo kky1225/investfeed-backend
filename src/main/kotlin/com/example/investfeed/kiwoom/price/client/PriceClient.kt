@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.price.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.*
@@ -44,11 +46,11 @@ class PriceClient(
                 .header("api-id", "ka10006")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockTradeInfoRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockTradeInfo, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockTradeInfo, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockTradeInfoException()
             }
 
@@ -60,7 +62,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "stockTradeInfo Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockTradeInfo" }
 
             throw ExternalApiFailureException(e)
         }
@@ -79,11 +81,11 @@ class PriceClient(
                 .header("api-id", "ka50100")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomGoldPriceNowRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=goldPriceNow, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=goldPriceNow, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw GoldPriceNowException()
             }
 
@@ -95,7 +97,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "goldPriceNow Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=goldPriceNow" }
 
             throw ExternalApiFailureException(e)
         }
@@ -114,11 +116,11 @@ class PriceClient(
                 .header("api-id", "ka50101")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomGoldPriceNowMinuteRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=goldPriceNowMinute, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=goldPriceNowMinute, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw GoldPriceNowMinuteException()
             }
 
@@ -130,7 +132,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "goldPriceNowMinute Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=goldPriceNowMinute" }
 
             throw ExternalApiFailureException(e)
         }
@@ -158,11 +160,11 @@ class PriceClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomInvestorTradeOpenMarketRes>().awaitSingleOrNull()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=investorTradeOpenMarket, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=investorTradeOpenMarket, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw InvestorTradeOpenMarketException()
                 }
 
@@ -191,7 +193,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "investorTradeOpenMarket Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=investorTradeOpenMarket" }
 
             throw ExternalApiFailureException(e)
         }
@@ -219,11 +221,11 @@ class PriceClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomInvestorTradeCloseMarketRes>().awaitSingleOrNull()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=investorTradeCloseMarket, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=investorTradeCloseMarket, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw InvestorTradeCloseMarketException()
                 }
 
@@ -253,7 +255,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "investorTradeCloseMarket Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=investorTradeCloseMarket" }
 
             throw ExternalApiFailureException(e)
         }
@@ -272,11 +274,11 @@ class PriceClient(
                 .header("api-id", "ka90010")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomProgramTradeRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=programTrade, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=programTrade, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw ProgramTradeException()
             }
 
@@ -288,7 +290,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "programTrade Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=programTrade" }
 
             throw ExternalApiFailureException(e)
         }
@@ -315,11 +317,11 @@ class PriceClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomStockProgramTradeDayRes>().awaitSingleOrNull()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=stockProgramTradeDay, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=stockProgramTradeDay, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw StockProgramTradeDayException()
                 }
 
@@ -353,7 +355,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "stockProgramTradeDay Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockProgramTradeDay" }
 
             throw ExternalApiFailureException(e)
         }
@@ -371,11 +373,11 @@ class PriceClient(
                 .header("api-id", "ka90007")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomIndexProgramTradeDayRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=indexProgramTradeDay, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=indexProgramTradeDay, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw IndexProgramTradeDayException()
             }
 
@@ -387,7 +389,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "indexProgramTradeDay Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=indexProgramTradeDay" }
 
             throw ExternalApiFailureException(e)
         }
@@ -415,11 +417,11 @@ class PriceClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomStockProgramTradeMinuteRes>().awaitSingleOrNull()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=stockProgramTradeMinute, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=stockProgramTradeMinute, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw StockProgramTradeMinuteException()
                 }
 
@@ -449,7 +451,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "stockProgramTradeMinute Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockProgramTradeMinute" }
 
             throw ExternalApiFailureException(e)
         }
@@ -477,11 +479,11 @@ class PriceClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ t -> t.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomIndexProgramTradeMinuteRes>().awaitSingleOrNull()
 
                 if (entity?.body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=indexProgramTradeMinute, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=indexProgramTradeMinute, return_code=${entity?.body?.return_code}, return_msg=${entity?.body?.return_msg}, req=$req" }
                     throw IndexProgramTradeMinuteException()
                 }
 
@@ -511,7 +513,7 @@ class PriceClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "indexProgramTradeMinute Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=indexProgramTradeMinute" }
 
             throw ExternalApiFailureException(e)
         }

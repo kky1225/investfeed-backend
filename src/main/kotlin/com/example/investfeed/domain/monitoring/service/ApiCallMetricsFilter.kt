@@ -1,5 +1,8 @@
 package com.example.investfeed.domain.monitoring.service
 
+import com.example.investfeed.common.util.ExternalApiArea
+import com.example.investfeed.common.util.externalApiErrorKind
+import com.example.investfeed.common.util.externalApiErrorTitle
 import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.domain.monitoring.enum.SchedulerName
 import org.slf4j.MDC
@@ -11,6 +14,7 @@ import org.springframework.web.reactive.function.client.ClientRequest
 import org.springframework.web.reactive.function.client.ClientResponse
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction
 import org.springframework.web.reactive.function.client.ExchangeFunction
+import org.springframework.web.reactive.function.client.WebClientRequestException
 import org.springframework.web.util.UriUtils
 import reactor.core.publisher.Flux
 import reactor.core.publisher.Mono
@@ -85,16 +89,23 @@ class ApiCallMetricsFilter(
                 val latencyMs = elapsedMs(startedAt)
                 counterService.recordResult(provider, failed = true, latencyMs = latencyMs)
                 val cause = NestedExceptionUtils.getMostSpecificCause(e)
-                val apiId = request.headers().getFirst("api-id")?.let { ", api-id=$it" } ?: ""
-                val message = "${provider.label} API 호출 실패$apiId, ${latencyMs}ms: ${cause.javaClass.simpleName}: ${cause.message}"
+                val area = ExternalApiArea.of(request.url(), request.headers().getFirst("api-id"))
+                val message = "${externalApiErrorTitle(provider, e.externalApiErrorKind(), area)}: " +
+                    "${request.method()} ${target(request)}, ${latencyMs}ms, ${cause.javaClass.simpleName}: ${cause.message}"
                 if (request.attribute(CALLER_LOGS_ERROR_ATTR).orElse(false) == true) log.warn { message } else log.error { message }
+            }
+            // 안쪽 필터나 inspect 가 본문을 읽다 난 실패(끊김·크기 초과)는 예외 종류가 제각각이다.
+            // 위에서 이미 기록했으므로 WebClientRequestException 으로 맞춰 호출 클래스(apiFailure)가 error 를 또 남기지 않게 한다
+            .onErrorMap({ it !is WebClientRequestException }) {
+                WebClientRequestException(it, request.method(), request.url(), request.headers())
             }
     }
 
     private fun inspect(response: ClientResponse, startedAt: Long): Mono<ClientResponse> {
         val inspectBody = isFailureBody
-        if (inspectBody == null || response.statusCode().isError) {
-            counterService.recordResult(provider, response.statusCode().isError, elapsedMs(startedAt))
+        val httpFailed = !response.statusCode().is2xxSuccessful   // 302 같은 이동 응답도 실패 (logHttpError 와 같은 기준)
+        if (inspectBody == null || httpFailed) {
+            counterService.recordResult(provider, httpFailed, elapsedMs(startedAt))
             return Mono.just(response)
         }
         return response.bodyToMono(ByteArray::class.java)

@@ -1,9 +1,13 @@
 package com.example.investfeed.domain.marketindex.crawler
 
+import com.example.investfeed.common.util.ExternalApiErrorKind
+import com.example.investfeed.common.util.externalApiErrorKind
+import com.example.investfeed.common.util.externalApiErrorTitle
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.marketindex.MarketIndexType
 import com.example.investfeed.domain.marketindex.dto.res.MarketIndexRes
 import com.example.investfeed.domain.marketindex.exception.MarketIndexResponseException
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.domain.monitoring.service.ApiCallMetricsFilter
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
@@ -12,7 +16,7 @@ import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import org.springframework.web.reactive.function.client.WebClient
-import org.springframework.web.reactive.function.client.awaitBody
+import org.springframework.web.reactive.function.client.awaitBodyOrNull
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -205,11 +209,12 @@ class NaverMarketIndexCrawler(
             fetchAll(BOND_PATHS.map { (type, path) -> type to "$naverApiUrl$path" }) { type, body -> parseBondDetail(type, body, now) }
 
         // 네이버 장애면 21건이 한꺼번에 실패하므로 연결·HTTP 실패는 한 번 실행에 error 1건으로 묶는다 (해석 실패는 항목마다 이미 error)
-        val requestFailed = results.mapNotNull { (type, r) -> (r as? FetchResult.RequestFailed)?.let { type to it.reason } }
-        if (requestFailed.isNotEmpty()) {
+        // 종류가 섞여 있으면 첫 실패의 종류로 남긴다
+        val requestFailed = results.mapNotNull { (type, r) -> (r as? FetchResult.RequestFailed)?.let { type to it } }
+        requestFailed.firstOrNull()?.let { (_, first) ->
             log.error {
-                "시장지표 ${results.size}개 중 ${requestFailed.size}개 조회 실패: " +
-                    "${requestFailed.map { it.first.displayName }}: ${requestFailed.first().second}"
+                "${externalApiErrorTitle(ApiProvider.NAVER_CRAWL, first.kind)}: 시장지표 ${results.size}개 중 ${requestFailed.size}개 " +
+                    "${requestFailed.map { it.first.displayName }}, ${first.reason}"
             }
         }
 
@@ -231,14 +236,16 @@ class NaverMarketIndexCrawler(
         parse: (MarketIndexType, String) -> T,
     ): T? = when (val r = fetch(type, url, parse)) {
         is FetchResult.Success -> r.value
-        is FetchResult.RequestFailed -> null.also { log.error { "[${type.displayName}] fetch Error: ${r.reason}" } }
+        is FetchResult.RequestFailed -> null.also {
+            log.error { "${externalApiErrorTitle(ApiProvider.NAVER_CRAWL, r.kind)}: [${type.displayName}] ${r.reason}" }
+        }
         FetchResult.ParseFailed -> null
     }
 
     private sealed interface FetchResult<out T> {
         data class Success<T>(val value: T) : FetchResult<T>
-        /** 연결·HTTP 실패. warn 만 남긴 상태라 호출부가 error 를 남긴다 */
-        data class RequestFailed(val reason: String) : FetchResult<Nothing>
+        /** 연결·HTTP 실패, 빈 응답. error 를 아직 남기지 않은 상태라 호출부가 남긴다 */
+        data class RequestFailed(val kind: ExternalApiErrorKind, val reason: String) : FetchResult<Nothing>
         /** 응답 해석 실패. error 를 이미 남겼다 */
         data object ParseFailed : FetchResult<Nothing>
     }
@@ -257,20 +264,26 @@ class NaverMarketIndexCrawler(
                 .uri(url)
                 .attribute(ApiCallMetricsFilter.CALLER_LOGS_ERROR_ATTR, true)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("네이버 지수", asWarn = true); res.createException() })
-                .awaitBody<String>()
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.NAVER_CRAWL, asWarn = true); res.createException() })
+                .awaitBodyOrNull<String>()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            return FetchResult.RequestFailed("${e.javaClass.simpleName}: ${e.message}")
+            return FetchResult.RequestFailed(e.externalApiErrorKind(), "${e.javaClass.simpleName}: ${e.message}")
         }
+        if (body.isNullOrBlank()) return FetchResult.RequestFailed(ExternalApiErrorKind.RESPONSE, "본문 없음")
 
         return try {
             FetchResult.Success(parse(type, body))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.error { "[${type.displayName}] 응답 해석 실패: ${e.javaClass.simpleName}: ${e.message}, body=${body.take(200)}" }
+            // MarketIndexResponseException 은 값이 비었거나 필요한 항목이 없는 응답
+            val kind = if (e is MarketIndexResponseException) ExternalApiErrorKind.RESPONSE else e.externalApiErrorKind()
+            log.error {
+                "${externalApiErrorTitle(ApiProvider.NAVER_CRAWL, kind)}: [${type.displayName}] " +
+                    "${e.javaClass.simpleName}: ${e.message}, body=${body.take(200)}"
+            }
             FetchResult.ParseFailed
         }
     }

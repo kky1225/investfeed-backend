@@ -2,6 +2,7 @@ package com.example.investfeed.kiwoom.stock.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
 import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.domain.monitoring.service.ApiCallCounterService
@@ -67,11 +68,11 @@ class StockClient(
                 .header("api-id", "ka10099")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<StockInfoListRes>() }
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockInfoList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockInfoList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockInfoListException()
             }
 
@@ -83,7 +84,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "stockInfoList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockInfoList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -102,11 +103,11 @@ class StockClient(
                 .header("api-id", "ka10001")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockDefaultInfoRes>() }
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockDefaultInfo, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockDefaultInfo, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockDefaultInfoException()
             }
 
@@ -118,7 +119,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockDefaultInfo Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockDefaultInfo" }
 
             throw ExternalApiFailureException(e)
         }
@@ -137,11 +138,11 @@ class StockClient(
                 .header("api-id", "ka10054")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockViListRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=viList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=viList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockViListException()
             }
 
@@ -153,7 +154,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "viList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=viList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -172,11 +173,11 @@ class StockClient(
                 .header("api-id", "ka10100")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockInfoRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockInfo, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockInfo, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockInfoException()
             }
 
@@ -188,7 +189,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockInfo Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockInfo" }
 
             throw ExternalApiFailureException(e)
         }
@@ -207,11 +208,11 @@ class StockClient(
                 .header("api-id", "ka10059")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockInvestorRes>() }
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockInvestor, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockInvestor, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockInvestorException()
             }
 
@@ -223,7 +224,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockInvestor Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockInvestor" }
 
             throw ExternalApiFailureException(e)
         }
@@ -242,11 +243,11 @@ class StockClient(
                 .header("api-id", "ka10015")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockTradeDailyRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockTradeDailyList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockTradeDailyList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockTradeDailyListException()
             }
 
@@ -258,7 +259,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockTradeDailyList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockTradeDailyList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -277,11 +278,11 @@ class StockClient(
                 .header("api-id", "ka10019")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<StockJumpListRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockJumpList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockJumpList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockJumpListException()
             }
 
@@ -293,7 +294,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockJumpList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockJumpList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -312,11 +313,11 @@ class StockClient(
                 .header("api-id", "ka10016")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<StockNewPriceListRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockNewPriceList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockNewPriceList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockNewPriceListException()
             }
 
@@ -328,7 +329,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockNewPriceList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockNewPriceList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -347,11 +348,11 @@ class StockClient(
                 .header("api-id", "ka10101")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomSectCodeListRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=sectCodeList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=sectCodeList, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw SectCodeListException()
             }
 
@@ -363,7 +364,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "sectCodeList Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=sectCodeList" }
 
             throw ExternalApiFailureException(e)
         }
@@ -397,11 +398,11 @@ class StockClient(
                 .header("api-id", "ka10095")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomStockInterestRes>()
 
             if(res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=stockInterest, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=stockInterest, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw StockInterestException()
             }
 
@@ -413,7 +414,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         }catch (e: Exception) {
-            log.apiFailure(e) { "stockInterest Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=stockInterest" }
 
             throw ExternalApiFailureException(e)
         }
@@ -432,11 +433,11 @@ class StockClient(
                 .header("api-id", "ka10016")
                 .bodyValue(req)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                 .awaitBodyOrNull<KiwoomNewHighLowRes>()
 
             if (res?.return_code != 0) {
-                log.error { "키움 API 응답 오류: api=newHighLow, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
+                log.apiResponseError(ApiProvider.KIWOOM) { "api=newHighLow, return_code=${res?.return_code}, return_msg=${res?.return_msg}, req=$req" }
                 throw NewHighLowException()
             }
 
@@ -448,7 +449,7 @@ class StockClient(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "newHighLow Error" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=newHighLow" }
             throw ExternalApiFailureException(e)
         }
     }

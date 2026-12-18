@@ -2,7 +2,9 @@ package com.example.investfeed.naver.news.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.naver.news.dto.res.NaverNewsRes
 import com.example.investfeed.naver.news.exception.NaverNewsApiException
 import com.example.investfeed.naver.news.exception.NaverNewsSearchException
@@ -38,12 +40,12 @@ class NaverNewsClient(
                 .header("X-Naver-Client-Id", clientId)
                 .header("X-Naver-Client-Secret", clientSecret)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("네이버 뉴스"); throw NaverNewsApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.NAVER_NEWS); throw NaverNewsApiException() })
                 .bodyToMono<NaverNewsRes>()
                 .block()
 
             if (res?.items == null) {
-                log.error { "네이버 뉴스 API 응답 오류: query=$query" }
+                log.apiResponseError(ApiProvider.NAVER_NEWS) { "api=searchNews, query=$query" }
                 throw NaverNewsSearchException()
             }
 
@@ -53,7 +55,7 @@ class NaverNewsClient(
         } catch (e: NaverNewsSearchException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "searchNews Error: query=$query" }
+            log.apiFailure(e, ApiProvider.NAVER_NEWS) { "api=searchNews, query=$query" }
 
             throw ExternalApiFailureException(e)
         }

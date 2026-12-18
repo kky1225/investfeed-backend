@@ -3,7 +3,9 @@ package com.example.investfeed.ecos.client
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.exception.InvestFeedException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.ecos.dto.res.EcosStatRes
 import com.example.investfeed.ecos.exception.EcosApiException
 import com.example.investfeed.ecos.exception.EcosStatisticsException
@@ -44,12 +46,12 @@ class EcosClient(
             val res = ecosWebClient.get()
                 .uri(uri)
                 .retrieve()
-                .onStatus({ it.isError }, { res -> res.logHttpError("ECOS", secrets = listOf(apiKey)); throw EcosApiException() })
+                .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.ECOS, secrets = listOf(apiKey)); throw EcosApiException() })
                 .bodyToMono<EcosStatRes>()
                 .block()
 
             if (res?.statisticSearch == null) {
-                log.error { "ECOS API 응답 오류: tableCode=$tableCode, frequency=$frequency" }
+                log.apiResponseError(ApiProvider.ECOS) { "api=getStatistics, tableCode=$tableCode, frequency=$frequency" }
                 throw EcosStatisticsException()
             }
 
@@ -57,7 +59,7 @@ class EcosClient(
         } catch (e: InvestFeedException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e, secretInUrl = true) { "getStatistics Error: tableCode=$tableCode, frequency=$frequency" }
+            log.apiFailure(e, ApiProvider.ECOS, secretInUrl = true) { "api=getStatistics, tableCode=$tableCode, frequency=$frequency" }
             throw ExternalApiFailureException()
         }
     }

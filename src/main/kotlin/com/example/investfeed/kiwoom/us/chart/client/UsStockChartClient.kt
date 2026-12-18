@@ -2,7 +2,9 @@ package com.example.investfeed.kiwoom.us.chart.client
 
 import com.example.investfeed.common.exception.ExternalApiFailureException
 import com.example.investfeed.common.util.apiFailure
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.common.util.logHttpError
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.kiwoom.annotation.KiwoomToken
 import com.example.investfeed.kiwoom.auth.service.AuthClient
 import com.example.investfeed.kiwoom.exception.KiwoomApiException
@@ -93,13 +95,13 @@ class UsStockChartClient(
                     .header("next-key", nextKey)
                     .bodyValue(req)
                     .retrieve()
-                    .onStatus({ it.isError }, { res -> res.logHttpError("키움"); throw KiwoomApiException() })
+                    .onStatus({ !it.is2xxSuccessful }, { res -> res.logHttpError(ApiProvider.KIWOOM); throw KiwoomApiException() })
                     .toEntity<KiwoomUsStockChartRes>()
                     .block()
 
                 val body = entity?.body
                 if (body?.return_code != 0) {
-                    log.error { "키움 API 응답 오류: api=usStockChart, return_code=${body?.return_code}, return_msg=${body?.return_msg}, apiId=$apiId, req=$req, page=$page" }
+                    log.apiResponseError(ApiProvider.KIWOOM) { "api=usStockChart, return_code=${body?.return_code}, return_msg=${body?.return_msg}, apiId=$apiId, req=$req, page=$page" }
                     throw UsStockChartException()
                 }
 
@@ -123,7 +125,7 @@ class UsStockChartClient(
         } catch (e: UsStockChartException) {
             throw e
         } catch (e: Exception) {
-            log.apiFailure(e) { "usStockChart Error : apiId=$apiId" }
+            log.apiFailure(e, ApiProvider.KIWOOM) { "api=usStockChart, apiId=$apiId" }
 
             throw ExternalApiFailureException(e)
         }
