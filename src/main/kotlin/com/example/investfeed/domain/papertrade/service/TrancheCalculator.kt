@@ -11,7 +11,8 @@ data class TrancheOrder(val side: TrancheSide, val qty: Long)
 class TrancheCalculator {
     companion object {
         const val W_MAX_RATIO = 0.10
-        const val VOL_REF = 0.25
+        /** 이 변동성(연율)까지는 최대 비중을 다 쓰고, 넘으면 반비례로 줄인다 — 40% 는 개별 종목의 평균적인 변동성 수준 */
+        const val VOL_REF = 0.40
         const val VOL_FLOOR = 0.05
         const val STRONG_BUY_CYCLES = 3
         const val BUY_CYCLES = 5
