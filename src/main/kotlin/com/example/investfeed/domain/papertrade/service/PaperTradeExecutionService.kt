@@ -75,7 +75,7 @@ class PaperTradeExecutionService(
         val lastCycles: Map<String, LastCycle>, // 정규화 stkCd → 직전 사이클 체결(보유 종목만 조회)
         val explicitHolds: Map<String, String?>, // holding_grade 명시 type=HOLD 보유 (코드 → origin_side, 회수 1~3티어용)
         val moduleHalfCodes: Set<String>,        // MODULE_HALF 라벨 보유 (모듈 승급 BUY — 회수 4티어: 목표 초과분 회수용)
-        val pickK: Map<String, Double>,          // 정규화 stkCd → 당일 픽 연기금 K (신규진입 동급 내 우선순위용)
+        val pickK: Map<String, Double>,          // 정규화 stkCd → 연기금 매수 K (동급 내 우선순위용. 신규=추천 K / 보유=보유평가 K)
         val gradeTags: Map<String, String>,      // 정규화 stkCd → holding_grade.evaluation_reason (거래 기록 note 에 등급 출처 표기)
     ) {
         /** note 용 등급 라벨 — "BUY·ACCUM" / "BUY·MODULE_HALF" 처럼 등급 출처를 붙여 거래내역에서 경로를 구분한다. */
@@ -256,11 +256,14 @@ class PaperTradeExecutionService(
         val normalBlocked = RiskPreset.NORMAL.blockedCategories() // {정리매매, 투자위험}
         stockPickRepository.findAll().forEach { p ->
             val cd = normCd(p.stkCd) ?: return@forEach
+            // 보유 종목은 아래 holding_grade(2/10)만 따른다. 평가가 실패한 날 추천 등급(매수 5/20)을 대신 쓰면
+            // 판정 기간이 섞이므로, 등급 없음 → 기본 HOLD 로 그날은 사지도 팔지도 않는다.
+            if (cd in holdings) return@forEach
             p.penfndK?.let { pickK[cd] = it }
             // 신규진입 등급 = 추천과 동일한 Stage1(절대 점수제, 진영 클램프, 전체 모듈, 매크로 제외).
             // 백본(p.type) 그대로 쓰면 데드크로스 등 모듈 격하를 못 봐서 추천(HOLD)과 어긋남 → 추천 등급으로 통일.
             grades[cd] = recommendService.newEntryGrade(p)
-            // 신규진입 캡 = 변동성 스케일 volCap(저장된 realized_vol). 보유분이면 아래 holding_grade 로 덮어씀.
+            // 신규진입 캡 = 변동성 스케일 volCap(저장된 realized_vol).
             targetRatios[cd] = TrancheCalculator.volCap(p.realizedVol)
             // 신규 진입 사이징가 = ma5(저장값, 라이브 호출 X). 어차피 시장가 시가 체결이라 근사 충분.
             p.ma5?.takeIf { it > 0 }?.let { seedPrices[cd] = it.toLong() }
@@ -275,6 +278,8 @@ class PaperTradeExecutionService(
             if (cd in holdings) {
                 grades[cd] = g.type
                 targetRatios[cd] = g.targetWeightRatio
+                // 2차로 넘기는 추가 매수의 순서는 보유평가의 매수 강도로 정한다 (매도 강도는 매수 순서에 쓰지 않음)
+                if (g.originSide == "BUY") g.penfndK?.let { pickK[cd] = it }
                 // 명시적 HOLD 만 회수 매도 대상 (평가 누락으로 기본 HOLD 처리된 종목은 제외).
                 if (g.type == "HOLD") explicitHolds[cd] = g.originSide
                 // 모듈 승급 BUY(반 비중) — 등급 계층이 붙인 라벨을 소비 (회수 4티어 대상 식별).

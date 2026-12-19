@@ -135,7 +135,9 @@ class HoldingGradeService(
                 log.failure(e) { "HoldingGradeScheduler 평가 실패 stkCd=${h.stkCd}" }
             }
         }
-        return "eval_date=$evalDate, 보유 ${targets.size}종목, 저장 ${saved}건"
+        val failed = targets.size - saved
+        return "eval_date=$evalDate, 보유 ${targets.size}종목, 저장 ${saved}건" +
+            if (failed > 0) ", 평가 실패 ${failed}건" else ""
     }
 
     /** 조회 실패는 잡지 않는다 → 평가 중단(FAILED), 기록은 SchedulerLogService.execute 가 1건 남긴다 */
