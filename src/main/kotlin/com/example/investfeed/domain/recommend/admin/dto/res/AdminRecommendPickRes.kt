@@ -31,7 +31,7 @@ data class AdminRecommendPickRes(
     val frgnrMcapRatio: Double?,       // 외국인 시총비중 signed (≥0.1% STRONG / ≥0.05% 일반)
     val frgnrSameDirK: Double?,        // 외국인 동조 K (history 만)
     val priorTrendRatio: Double?,      // B′ 추세 명확성 비율 (≥0.7 STRONG 격상 게이트)
-    val foreignerAligned: Boolean?,    // 옵션B: 외국인 12일 추세 동조
+    val foreignerAligned: Boolean?,    // 옵션B: 외국인 판정 기간 추세 동조
     val marketCap: Long?,              // 시총(억) (history 만)
 
     // ─── 후행 모듈 트리거 ────────────────────────────────────────────────

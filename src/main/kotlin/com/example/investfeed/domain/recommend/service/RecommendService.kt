@@ -38,6 +38,7 @@ import com.example.investfeed.kiwoom.price.dto.req.KiwoomInvestorTradeCloseMarke
 import com.example.investfeed.kiwoom.price.dto.res.KiwoomInvestorTradeCloseMarketItemList
 import com.example.investfeed.kiwoom.stock.client.StockClient
 import com.example.investfeed.kiwoom.stock.dto.res.KiwoomStockInvestor
+import com.example.investfeed.kiwoom.stock.dto.res.KiwoomStockInvestorRes
 import com.example.investfeed.kiwoom.stock.dto.res.KiwoomStockDefaultInfoRes
 import com.example.investfeed.kiwoom.chart.dto.stock.res.KiwoomStockChartDay
 import com.example.investfeed.kiwoom.stock.dto.req.KiwoomDefaultStockInfoReq
@@ -239,7 +240,10 @@ class RecommendService(
         val fetchFailures = AtomicInteger()
         val processed: List<ProcessedPick> = targets
             .mapConcurrently(RECOMMEND_CONCURRENCY) { (stkCd, stkNm, position) ->
-                processCandidate(stkCd, stkNm, position, riskMap, marketTypeMap, onFetchFailed = { fetchFailures.incrementAndGet() })
+                processCandidate(
+                    stkCd, stkNm, position, pickWindow(position.name), riskMap, marketTypeMap,
+                    onFetchFailed = { fetchFailures.incrementAndGet() },
+                )
             }
             .filterNotNull()
 
@@ -265,6 +269,7 @@ class RecommendService(
         stkCd: String,
         stkNm: String,
         position: Position,
+        window: SignalWindow,
         riskMap: Map<String, RiskFlags> = emptyMap(),
         marketTypeMap: Map<String, String> = emptyMap(),
         holdingMode: Boolean = false,
@@ -278,23 +283,28 @@ class RecommendService(
             return null
         }
 
-        val window = items.take(RECENT_WINDOW + PRIOR_WINDOW)
-        val penfndValues = window.map { it.penfnd_etc?.toLongOrNull() ?: 0L }
-        val frgnrValues = window.map { it.frgnr_invsr?.toLongOrNull() ?: 0L }
+        if (window.requireFull && items.size < window.total) {
+            log.debug { "[$stkNm($stkCd) $position] 거래일 부족 컷 — ${items.size}일 / 필요 ${window.total}일" }
+            return null
+        }
 
-        if (!evaluateSignal(items, position)) {
+        val rows = items.take(window.total)
+        val penfndValues = rows.map { it.penfnd_etc?.toLongOrNull() ?: 0L }
+        val frgnrValues = rows.map { it.frgnr_invsr?.toLongOrNull() ?: 0L }
+
+        if (!evaluateSignal(items, position, window)) {
             log.debug {
                 "[$stkNm($stkCd) $position] 시그널 미달 컷 — 연기금 시계열=$penfndValues"
             }
             return null
         }
 
-        val penfndK = computeK(penfndValues, position)
-        val frgnrBlocked = isForeignerBlocked(items, position)
+        val penfndK = computeK(penfndValues, position, window)
+        val frgnrBlocked = isForeignerBlocked(items, position, window)
         // 외국인이 추천 반대 방향으로 매매하는 강도(K). 보유평가 3티어(≥3.0/1.5~3.0/<1.5) 판정에 사용.
-        val frgnrOppositeK = computeK(frgnrValues, if (position == Position.BUY) Position.SELL else Position.BUY)
+        val frgnrOppositeK = computeK(frgnrValues, if (position == Position.BUY) Position.SELL else Position.BUY, window)
         // 외국인 같은방향(동조) K — 하드스톱(연기금·외국인 둘 다 강매도) 판정 + 검증 데이터.
-        val frgnrSameDirK = computeK(frgnrValues, position)
+        val frgnrSameDirK = computeK(frgnrValues, position, window)
         log.debug {
             "[$stkNm($stkCd) $position] 시그널 통과 — penfndK=${"%.2f".format(penfndK)}, frgnrBlocked=$frgnrBlocked, " +
                 "연기금=$penfndValues, 외국인=$frgnrValues"
@@ -313,11 +323,11 @@ class RecommendService(
             return null
         }
 
-        val frgnrSignedRatio = computeForeignerSignedMcapRatio(window, marketCap)
+        val frgnrSignedRatio = computeForeignerSignedMcapRatio(rows.take(window.recent), marketCap)
         val effectiveRatio = effectiveForeignerRatio(frgnrSignedRatio, position)
-        val prior = penfndValues.subList(RECENT_WINDOW, penfndValues.size)
+        val prior = penfndValues.drop(window.recent)
         val priorTrendRatio = computeDominantStrengthRatio(prior)
-        val foreignerAligned = isForeignerDirectionallyAligned(items, position)
+        val foreignerAligned = isForeignerDirectionallyAligned(items, position, window)
         val type = classify(penfndK, frgnrBlocked, frgnrOppositeK, effectiveRatio, position, prior, foreignerAligned, holdingMode)
         log.debug {
             "[$stkNm($stkCd) $position] 분류=$type — penfndK=${"%.2f".format(penfndK)} " +
@@ -621,7 +631,7 @@ class RecommendService(
     }
 
     /**
-     * prior 10일 매수/매도 강도 비율 — 한 방향이 전체 강도의 몇 %를 차지하는지.
+     * prior 기간 매수/매도 강도 비율 — 한 방향이 전체 강도의 몇 %를 차지하는지.
      *
      * 횡보 판정 (`< TREND_CLARITY_THRESHOLD`)에 사용. 일수가 아닌 **강도** 기반이라
      * 5일×+5000 + 5일×-500 같은 "일수 비등하지만 강도 한쪽 압도적" 케이스를
@@ -636,29 +646,28 @@ class RecommendService(
     }
 
     /**
-     * 외국인 방향성 동조 검사 — "외국인이 12일 동안 추천 방향과 같은 방향으로 일관 매매했는가"
+     * 외국인 방향성 동조 검사 — "외국인이 판정 기간 동안 추천 방향과 대체로 같은 방향으로 매매했는가"
      *
      * 시총 비중 임계 미달 종목(예: 두산 같은 시총 큰 지주사)을 구제하기 위한 보조 룰.
-     * 외국인 거래량은 작아도 prior 10일 추세가 명확(≥ 70%)하고 recent 2일도 그 방향 유지면
-     * "조용한 매도/매수 추세" 시그널로 인정.
+     * 외국인 거래량은 작아도 prior 추세가 명확(≥ 70%)하고 recent 도 그 방향 유지면
+     * "조용한 매도/매수 추세" 시그널로 인정. (recent/prior 일수는 [SignalWindow])
      *
      * 3가지 조건 모두 충족 시 true:
-     *   ① 외국인 prior 10일 magnitude ratio ≥ 70% (한 방향 일관)
-     *   ② 외국인 prior 10일 sum 방향 = 추천 방향
-     *   ③ 외국인 recent 2일 sum 방향 = 추천 방향
+     *   ① 외국인 prior magnitude ratio ≥ 70% (한 방향 일관)
+     *   ② 외국인 prior sum 방향 = 추천 방향
+     *   ③ 외국인 recent sum 방향 = 추천 방향
      */
     internal fun isForeignerDirectionallyAligned(
         items: List<KiwoomStockInvestor>,
         position: Position,
+        window: SignalWindow,
     ): Boolean {
-        val window = items.take(RECENT_WINDOW + PRIOR_WINDOW)
-        if (window.size <= RECENT_WINDOW) return false
-        val frgnr = window.map { it.frgnr_invsr?.toLongOrNull() ?: 0L }
-        val recent = frgnr.subList(0, RECENT_WINDOW)
-        val prior = frgnr.subList(RECENT_WINDOW, frgnr.size)
-        if (prior.isEmpty()) return false
+        val frgnr = items.take(window.total).map { it.frgnr_invsr?.toLongOrNull() ?: 0L }
+        if (frgnr.size <= window.recent) return false
+        val recent = frgnr.take(window.recent)
+        val prior = frgnr.drop(window.recent)
 
-        // 조건 ①: prior 10일 추세 명확 (B' 와 동일 임계 재사용)
+        // 조건 ①: prior 추세 명확 (B' 와 동일 임계 재사용)
         val priorRatio = computeDominantStrengthRatio(prior)
         if (priorRatio < TREND_CLARITY_THRESHOLD) return false
 
@@ -676,7 +685,7 @@ class RecommendService(
      * 1. 외국인 BLOCK → **강반대(K≥3.0) HOLD / 중간반대(1.5~3.0) 방향 유지** (추천·매매 공통 방향)
      * 2. STRONG 격상 (연기금 K ≥ 3.0 또는 외국인 시총 비중 ≥ 0.1%) + prior 추세 명확(B' ≥ 70%) → STRONG
      * 3. 외국인 시총 비중 ≥ MCAP_RATIO_BUY (0.05%) → BUY/SELL
-     * 4. **(옵션 B)** 외국인 방향성 동조 (12일 추세 일관) → BUY/SELL ← 신규: 시총 비중 미달 구제
+     * 4. **(옵션 B)** 외국인 방향성 동조 (판정 기간 추세 일관) → BUY/SELL ← 신규: 시총 비중 미달 구제
      * 5. 그 외 → HOLD
      *
      * BLOCK 처리 — 추천·매매 **방향(direction) 일치**: 외국인 강반대(K≥3.0)면 HOLD(방향 동결),
@@ -709,7 +718,7 @@ class RecommendService(
             penfndK >= K_STRONG_OVERRIDE && !priorTrendUnclear -> "STRONG_$sideName"
             foreignerEffectiveRatio >= MCAP_RATIO_STRONG && !priorTrendUnclear -> "STRONG_$sideName"
             foreignerEffectiveRatio >= MCAP_RATIO_BUY -> sideName
-            foreignerAligned -> sideName  // 옵션 B: 시총 비중 미달이지만 외국인 12일 일관 추세
+            foreignerAligned -> sideName  // 옵션 B: 시총 비중 미달이지만 외국인 일관 추세
             else -> "HOLD"
         }
 
@@ -719,21 +728,22 @@ class RecommendService(
         return if (frgnrOppositeK >= K_FOREIGNER_STRONG) "HOLD" else preBlockType
     }
 
-    /**
-     * ka10059 종목별 투자자 시계열 조회 (최신일 우선 정렬). 실패/빈 응답은 null — 호출부가 컷 처리.
-     * 요청 파라미터는 추천·보유평가 공통(수량 / 순매수 / 단주).
-     */
+    /** ka10059 종목별 투자자 시계열 요청 — 파라미터는 추천·보유평가 공통(수량 / 순매수 / 단주). 실패는 예외로 올린다. */
+    private suspend fun requestInvestorSeries(stkCd: String): KiwoomStockInvestorRes =
+        stockClient.stockInvestor(
+            req = KiwoomStockInvestorReq(
+                dt = DateUtil.today("yyyyMMdd"),
+                stk_cd = stkCd,
+                amt_qty_tp = "2",
+                trde_tp = "0",
+                unit_tp = "1"
+            )
+        )
+
+    /** 추천용 ka10059 시계열 조회 (최신일 우선 정렬). 실패/빈 응답은 null — 호출부가 컷 처리. */
     private suspend fun fetchInvestorSeries(stkCd: String, logTag: String): List<KiwoomStockInvestor>? {
         val investorRes = try {
-            stockClient.stockInvestor(
-                req = KiwoomStockInvestorReq(
-                    dt = DateUtil.today("yyyyMMdd"),
-                    stk_cd = stkCd,
-                    amt_qty_tp = "2",
-                    trde_tp = "0",
-                    unit_tp = "1"
-                )
-            )
+            requestInvestorSeries(stkCd)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -750,10 +760,18 @@ class RecommendService(
         }
     }
 
+    /**
+     * 수급 판정 기간 — 최근 [recent]거래일과 그 앞 [prior]거래일.
+     * [requireFull] 이 true 면 두 기간의 거래일이 다 쌓이지 않은 종목(신규 상장)은 판정하지 않는다.
+     */
+    internal data class SignalWindow(val recent: Int, val prior: Int, val requireFull: Boolean = false) {
+        val total: Int get() = recent + prior
+    }
+
     /** 보유평가 수급 지속 판정 결과 — 양방향 반전 K 미달 종목에만 적용. */
     internal data class FlowEval(
         val verdict: FlowVerdict,
-        val days: Int,              // 매집 창 일수 (진입 이후, 최대 PRIOR_WINDOW)
+        val days: Int,              // 매집 창 일수 (진입 이후, 최대 BASE_WINDOW.prior)
         val windowSum: Long,        // 매집 창 순매수 금액 합 (원)
         val windowAvg: Double,      // 매집 창 일평균 순매수 금액 (원)
         val todayAmt: Long,         // 창 첫 행(평가일) 순매수 금액 (원)
@@ -807,7 +825,7 @@ class RecommendService(
         if (dated.isEmpty()) return null
 
         val sinceEntry = if (entry8 != null) dated.filter { it.dt!! >= entry8 } else dated
-        val window = sinceEntry.take(PRIOR_WINDOW)
+        val window = sinceEntry.take(BASE_WINDOW.prior)
         if (window.isEmpty()) return null
         val amounts = window.map(::amountOf)
         val sum = amounts.sum()
@@ -815,10 +833,11 @@ class RecommendService(
         val today = amounts.first()
         val cum = sinceEntry.sumOf(::amountOf)
 
-        val signalRows = entry8?.let { e -> dated.filter { it.dt!! < e }.take(RECENT_WINDOW) }
-            ?.takeIf { it.size == RECENT_WINDOW }
+        // 매수 추천은 5일 신호지만 보유평가는 2/10 을 유지하므로 진입 신호도 진입 직전 2일로 잰다(재현도 같은 방식)
+        val signalRows = entry8?.let { e -> dated.filter { it.dt!! < e }.take(BASE_WINDOW.recent) }
+            ?.takeIf { it.size == BASE_WINDOW.recent }
         val signalSum = signalRows?.sumOf(::amountOf)?.toDouble()
-        val entryPace = signalSum?.let { it / RECENT_WINDOW }
+        val entryPace = signalSum?.let { it / BASE_WINDOW.recent }
         val paceRatio = entryPace?.takeIf { it > 0 }?.let { avg / it }
         val distRatio = signalSum?.takeIf { it > 0 }?.let { -cum / it }
 
@@ -842,11 +861,10 @@ class RecommendService(
      * SELL: recent 일평균 매도 / prior 일평균 매수
      * 의미: K = "매수 강도가 매도 강도의 K배" (또는 그 반대).
      */
-    internal fun computeK(values: List<Long>, position: Position): Double {
-        if (values.size <= RECENT_WINDOW) return 0.0
-        val recent = values.subList(0, RECENT_WINDOW)
-        val prior = values.subList(RECENT_WINDOW, values.size)
-        if (prior.isEmpty()) return 0.0
+    internal fun computeK(values: List<Long>, position: Position, window: SignalWindow): Double {
+        if (values.size <= window.recent) return 0.0
+        val recent = values.take(window.recent)
+        val prior = values.drop(window.recent)
         val priorAvg = prior.sum().toDouble() / prior.size
         val recentAvg = recent.sum().toDouble() / recent.size
         return when (position) {
@@ -856,19 +874,16 @@ class RecommendService(
     }
 
     /**
-     * recent 2일 외국인 순매수 금액(원) ÷ 시가총액(원).
+     * recent 기간 외국인 순매수 금액(원) ÷ 시가총액(원).
      *
      * 키움 ka10001의 mac 필드는 **억원 단위**라 원으로 환산해서 분모로 사용.
      * 결과 부호: 양수=매수 방향, 음수=매도 방향.
      */
     private fun computeForeignerSignedMcapRatio(
-        window: List<KiwoomStockInvestor>,
+        recent: List<KiwoomStockInvestor>,
         marketCap: Long,
     ): Double {
         if (marketCap <= 0L) return 0.0
-        val recent = if (window.isNotEmpty()) {
-            window.subList(0, minOf(RECENT_WINDOW, window.size))
-        } else emptyList()
         val signedAmount = recent.sumOf {
             val qty = it.frgnr_invsr?.toLongOrNull() ?: 0L
             val price = abs(it.cur_prc?.toLongOrNull() ?: 0L)
@@ -896,7 +911,7 @@ class RecommendService(
         val frgnrSameDirK: Double,      // 외국인 추천 같은방향(동조) K (하드스톱 판정/검증용)
         val frgnrMcapRatio: Double?,
         val priorTrendRatio: Double,    // B′ 연기금 prior 추세 명확성 비율 (STRONG 격상 게이트)
-        val foreignerAligned: Boolean,  // 옵션B: 외국인 12일 추세 동조
+        val foreignerAligned: Boolean,  // 옵션B: 외국인 판정 기간 추세 동조
         val pickPrice: Long,
         val marketCap: Long?,
         val originSide: String,
@@ -1041,7 +1056,7 @@ class RecommendService(
      * 외국인 BLOCK 검사는 별도 단계에서 수행 (분류 시 BLOCK이면 HOLD로 분류).
      *
      * 부호 일관성은 **매수(BUY) 방향에만** 요구한다(비대칭).
-     * - BUY(신규 진입·보유 추가매수): 익스포저 증가 → 단발 오진입 시 실손실 → 2일 부호 일관성 유지(노이즈 차단).
+     * - BUY(신규 진입·보유 추가매수): 익스포저 증가 → 단발 오진입 시 실손실 → recent 전체 부호 일관성 유지(노이즈 차단).
      * - SELL(추천 매도리포트·보유 청산): 익스포저 감소 → 오진 시 기회비용뿐 → 일관성 면제로 빠른 청산 허용.
      *   (강도 게이트 K_SIGNAL 은 양방향 그대로 유지 → 약한 신호는 여전히 컷)
      *
@@ -1049,12 +1064,13 @@ class RecommendService(
     internal fun evaluateSignal(
         items: List<KiwoomStockInvestor>,
         position: Position,
+        window: SignalWindow,
     ): Boolean {
-        val window = items.take(RECENT_WINDOW + PRIOR_WINDOW)
-        val penfnd = window.map { it.penfnd_etc?.toLongOrNull() ?: 0L }
+        val penfnd = items.take(window.total).map { it.penfnd_etc?.toLongOrNull() ?: 0L }
         return evaluateColumn(
             penfnd, position, K_SIGNAL,
             requireSignConsistency = (position == Position.BUY),
+            window = window,
         )
     }
 
@@ -1065,35 +1081,35 @@ class RecommendService(
     internal fun isForeignerBlocked(
         items: List<KiwoomStockInvestor>,
         position: Position,
+        window: SignalWindow,
     ): Boolean {
-        val window = items.take(RECENT_WINDOW + PRIOR_WINDOW)
-        val frgnr = window.map { it.frgnr_invsr?.toLongOrNull() ?: 0L }
+        val frgnr = items.take(window.total).map { it.frgnr_invsr?.toLongOrNull() ?: 0L }
         val opposite = if (position == Position.BUY) Position.SELL else Position.BUY
-        return evaluateColumn(frgnr, opposite, K_BLOCK, requireSignConsistency = true)
+        return evaluateColumn(frgnr, opposite, K_BLOCK, requireSignConsistency = true, window = window)
     }
 
     /**
      * 평균/평균 비교 식. K = "매수 강도가 매도 강도의 K배" (또는 매도 강도가 매수의 K배).
      *
-     * 인덱스 구조:
-     * - idx 0 ~ idx 1 = recent (당일 + 전일)
-     * - idx 2 ~ end = prior 10일
+     * 인덱스 구조 (최신일 우선):
+     * - 앞 [SignalWindow.recent]개 = recent (당일부터)
+     * - 그 뒤 = prior
      *
-     * BUY: 이전 N일 누적 순매도 + 최근 2일 누적 순매수가 일평균 매도분의 [k]배 이상
-     * SELL: 이전 N일 누적 순매수 + 최근 2일 누적 순매도가 일평균 매수분의 [k]배 이상
-     * [requireSignConsistency]가 true면 recent 2일 부호가 모두 같은 방향이어야 함 (단발 노이즈 컷).
+     * BUY: prior 누적 순매도 + recent 누적 순매수가 일평균 매도분의 [k]배 이상
+     * SELL: prior 누적 순매수 + recent 누적 순매도가 일평균 매수분의 [k]배 이상
+     * [requireSignConsistency]가 true면 recent 에 반대 방향인 날이 없어야 함 (단발 노이즈 컷).
      */
     internal fun evaluateColumn(
         values: List<Long>,
         position: Position,
         k: Double,
         requireSignConsistency: Boolean,
+        window: SignalWindow,
     ): Boolean {
-        if (values.size <= RECENT_WINDOW) return false
+        if (values.size <= window.recent) return false
 
-        val recent = values.subList(0, RECENT_WINDOW)
-        val prior = values.subList(RECENT_WINDOW, values.size)
-        if (prior.isEmpty()) return false
+        val recent = values.take(window.recent)
+        val prior = values.drop(window.recent)
 
         // signed sum: 양수면 매수 우세, 음수면 매도 우세
         val priorNetBuy = prior.sum()
@@ -1129,8 +1145,15 @@ class RecommendService(
         internal fun exceedsFetchFailureLimit(failed: Int, total: Int): Boolean =
             total > 0 && failed.toDouble() / total > MAX_FETCH_FAILURE_RATIO
 
-        private const val RECENT_WINDOW = 2  // idx 0+1 = 당일+전일
-        private const val PRIOR_WINDOW = 10  // idx 2~11
+        /** 매도 추천·보유평가(추가 매수 포함)의 판정 기간 */
+        internal val BASE_WINDOW = SignalWindow(recent = 2, prior = 10)
+        /** 매수 추천의 판정 기간 — 20년 재현에서 2/10 보다 낙폭이 크게 작았다. 신규 상장은 기간을 다 채운 뒤부터 */
+        private val BUY_PICK_WINDOW = SignalWindow(recent = 5, prior = 20, requireFull = true)
+
+        /** 추천의 판정 기간 — 추천 생성과 사유 문장이 함께 쓴다 */
+        internal fun pickWindow(originSide: String?): SignalWindow =
+            if (originSide == Position.BUY.name) BUY_PICK_WINDOW else BASE_WINDOW
+
         private const val K_SIGNAL = 1.5          // 연기금 시그널 통과 임계 (평균/평균)
         private const val K_BLOCK = 1.5           // 외국인 차단 임계 (평균/평균)
         private const val K_STRONG_OVERRIDE = 3.0 // 연기금 STRONG 격상 임계 (평균/평균)
@@ -1255,6 +1278,7 @@ class RecommendService(
             foreignerAligned: Boolean?,
             frgnrBlocked: Boolean?,
             frgnrOppositeK: Double?,
+            window: SignalWindow,
             conflict: Boolean = false,
             holdingMode: Boolean = false,
             flow: FlowEval? = null,
@@ -1265,7 +1289,7 @@ class RecommendService(
             if (high52wBlockedType != null) {
                 val base = backboneReason(
                     high52wBlockedType, originSide, penfndK, frgnrMcapRatio, priorTrendRatio, foreignerAligned,
-                    frgnrBlocked, frgnrOppositeK, conflict, holdingMode, flow,
+                    frgnrBlocked, frgnrOppositeK, window, conflict, holdingMode, flow,
                 )
                 val dist = distFromHigh52w?.let { "%.2f%%".format(it) } ?: "-"
                 val gradeKr = if (high52wBlockedType == "STRONG_BUY") "강력매수" else "매수"
@@ -1319,7 +1343,7 @@ class RecommendService(
             // 방향 미확정 — 백본 지표가 아예 없는 케이스. 이유가 둘이라 구분해서 적는다(과거엔 "-" 로만 남아 원인 추적 불가).
             if (originSide != Position.BUY.name && originSide != Position.SELL.name) {
                 return if (conflict) "매수와 매도 신호가 동시에 잡혀 방향을 정하지 못했습니다. 그래서 보류(HOLD)입니다."
-                else "연기금 매매가 매수·매도 어느 쪽으로도 앞 10일 대비 ${signalBar}배에 못 미쳤습니다. " +
+                else "연기금 매매가 매수·매도 어느 쪽으로도 앞 ${window.prior}일 대비 ${signalBar}배에 못 미쳤습니다. " +
                     "수급 방향 자체가 잡히지 않아 보류(HOLD)입니다."
             }
             val isBuy = originSide == Position.BUY.name
@@ -1350,12 +1374,12 @@ class RecommendService(
 
             val strengthPhrase = when {
                 strongByK && strongByMcap ->
-                    "연기금이 앞 10일보다 ${kStr}배 강하게 ${boughtSold}고, 외국인도 시가총액의 ${effStr}를 ${sideKr}해 기준(${strongBar})을 넘었습니다"
-                strongByK -> "연기금이 앞 10일보다 ${kStr}배 강하게 ${boughtSold}습니다"
+                    "연기금이 앞 ${window.prior}일보다 ${kStr}배 강하게 ${boughtSold}고, 외국인도 시가총액의 ${effStr}를 ${sideKr}해 기준(${strongBar})을 넘었습니다"
+                strongByK -> "연기금이 앞 ${window.prior}일보다 ${kStr}배 강하게 ${boughtSold}습니다"
                 else -> "외국인이 시가총액의 ${effStr}를 ${sideKr}해 기준(${strongBar})을 넘었습니다"
             }
             val mcapNormalPhrase = "외국인이 시가총액의 ${effStr}를 ${sideKr}해 기준(${buyBar})을 넘었습니다"
-            val alignedPhrase = "외국인이 12일 내내 같은 방향을 유지했습니다"
+            val alignedPhrase = "외국인이 ${window.total}일 동안 대체로 같은 방향을 유지했습니다"
 
             when {
                 // 보유평가 매도 폭발 오버라이드(K≥5.0): B′ 미달인데도 STRONG_SELL 이 된 경우 — 꾸준함 충족 문구가 아닌 전용 사유
@@ -1639,21 +1663,26 @@ class RecommendService(
         val (riskMap, marketTypeMap) = meta ?: fetchStockMetadataMapsOrEmpty()
         // 종목당 필요한 TR 3개(ka10059 시계열 · ka10001 기본정보 · ka10081 일봉)는 서로 독립 — 한 번에 조회해
         // BUY/SELL 양방향 판정과 HOLD 경로의 가격 지표가 공유한다 (양방향 컷 시에도 시계열·지표를 잃지 않는다).
-        val (series, defaultInfo, chartRows) = coroutineScope {
-            val seriesDeferred = async { fetchInvestorSeries(stkCd, "$stkNm($stkCd) HOLDING") }
+        val (series, firstInfo, chartRows) = coroutineScope {
+            // 수급 조회 실패는 잡지 않는다 → 평가 실패(결과 미저장) → 다음 날 주문 없음.
+            // HOLD 로 이어 가면 수급을 모른 채 보조지표만으로 사고팔게 된다.
+            val seriesDeferred = async { requestInvestorSeries(stkCd).stk_invsr_orgn }
             val infoDeferred = async { fetchDefaultInfo(stkCd) }
             val chartDeferred = async { fetchDayChartRows(stkCd) }
             Triple(seriesDeferred.await(), infoDeferred.await(), chartDeferred.await())
         }
+        check(!series.isNullOrEmpty()) { "종목별 투자자 응답이 비어 있어 보유평가 불가 stkCd=$stkCd, stkNm=$stkNm" }
+        // 시총이 없으면 수급 신호를 통과한 종목도 양방향 컷돼 중립에서 시작하므로 이것도 평가 실패로 본다.
+        // 조회 실패는 한 번 더 조회하고, 그래도 실패하면 잡지 않는다.
+        val defaultInfo = firstInfo ?: stockClient.stockDefaultInfo(KiwoomDefaultStockInfoReq(stk_cd = stkCd))
+        check((defaultInfo.mac?.toLongOrNull() ?: 0L) != 0L) {
+            "시총이 비어 있어 보유평가 불가 stkCd=$stkCd, stkNm=$stkNm, mac=${defaultInfo.mac}"
+        }
         val pm = buildPriceMetrics(chartRows, defaultInfo, stkCd)
-        val buy = series?.let {
-            processCandidate(stkCd, stkNm, Position.BUY, riskMap, marketTypeMap, holdingMode = true,
-                prefetched = it, prefetchedDefaultInfo = defaultInfo, prefetchedPriceMetrics = pm)
-        }
-        val sell = series?.let {
-            processCandidate(stkCd, stkNm, Position.SELL, riskMap, marketTypeMap, holdingMode = true,
-                prefetched = it, prefetchedDefaultInfo = defaultInfo, prefetchedPriceMetrics = pm)
-        }
+        val buy = processCandidate(stkCd, stkNm, Position.BUY, BASE_WINDOW, riskMap, marketTypeMap, holdingMode = true,
+            prefetched = series, prefetchedDefaultInfo = defaultInfo, prefetchedPriceMetrics = pm)
+        val sell = processCandidate(stkCd, stkNm, Position.SELL, BASE_WINDOW, riskMap, marketTypeMap, holdingMode = true,
+            prefetched = series, prefetchedDefaultInfo = defaultInfo, prefetchedPriceMetrics = pm)
 
         val conflict = buy != null && sell != null && buy.type != "HOLD" && sell.type != "HOLD"
         val chosen: ProcessedPick? = when {
@@ -1673,7 +1702,7 @@ class RecommendService(
 
         // 수급 지속 판정 — 양방향 컷(충돌 제외)일 때만. 반전 K 가 통과했다가 HOLD 로 끝난 경우는 의도된 보류라 적용 안 함.
         val flow: FlowEval? =
-            if (chosen == null && !conflict && series != null) evaluateFlow(series, entryDate, evalDate) else null
+            if (chosen == null && !conflict) evaluateFlow(series, entryDate, evalDate) else null
         if (flow?.verdict == FlowVerdict.HOLD_STALE) {
             log.warn { "[$stkNm($stkCd)] 수급 지속 판정 보류 — 시계열 첫 행이 평가일($evalDate)이 아님" }
         }
@@ -1801,6 +1830,7 @@ class RecommendService(
             foreignerAligned = chosen?.foreignerAligned,
             frgnrBlocked = chosen?.frgnrBlocked,
             frgnrOppositeK = chosen?.frgnrK,
+            window = BASE_WINDOW,
             conflict = conflict,
             holdingMode = true,
             flow = flow,
