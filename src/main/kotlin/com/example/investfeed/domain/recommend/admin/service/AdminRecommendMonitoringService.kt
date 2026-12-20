@@ -375,7 +375,7 @@ class AdminRecommendMonitoringService(
             effectiveType = recommendService.newEntryGrade(this),
             backboneReason = RecommendService.backboneReason(
                 type, originSide, penfndK, frgnrMcapRatio, priorTrendRatio, foreignerAligned, frgnrBlocked, frgnrOppositeK,
-                window = RecommendService.pickWindow(originSide),
+                window = RecommendService.PICK_WINDOW,
                 high52wBlockedType = high52wBlockedType, distFromHigh52w = distFromHigh52w,
             ),
             penfndK = penfndK, frgnrBlocked = frgnrBlocked, frgnrOppositeK = frgnrOppositeK, frgnrMcapRatio = frgnrMcapRatio,
@@ -412,7 +412,7 @@ class AdminRecommendMonitoringService(
             effectiveType = recommendService.newEntryGrade(mp),
             backboneReason = RecommendService.backboneReason(
                 type, originSide, penfndK, frgnrMcapRatio, priorTrendRatio, foreignerAligned, frgnrBlocked, frgnrOppositeK,
-                window = RecommendService.pickWindow(originSide),
+                window = RecommendService.PICK_WINDOW,
                 high52wBlockedType = high52wBlockedType, distFromHigh52w = distFromHigh52w,
             ),
             penfndK = penfndK, frgnrBlocked = frgnrBlocked, frgnrOppositeK = frgnrOppositeK, frgnrMcapRatio = frgnrMcapRatio,

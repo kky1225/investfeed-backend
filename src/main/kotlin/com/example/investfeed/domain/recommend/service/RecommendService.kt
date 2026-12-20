@@ -241,7 +241,7 @@ class RecommendService(
         val processed: List<ProcessedPick> = targets
             .mapConcurrently(RECOMMEND_CONCURRENCY) { (stkCd, stkNm, position) ->
                 processCandidate(
-                    stkCd, stkNm, position, pickWindow(position.name), riskMap, marketTypeMap,
+                    stkCd, stkNm, position, PICK_WINDOW, riskMap, marketTypeMap,
                     onFetchFailed = { fetchFailures.incrementAndGet() },
                 )
             }
@@ -333,7 +333,7 @@ class RecommendService(
             "[$stkNm($stkCd) $position] 분류=$type — penfndK=${"%.2f".format(penfndK)} " +
                 "(STRONG≥$K_STRONG_OVERRIDE), frgnrSignedRatio=${"%.4f%%".format(frgnrSignedRatio * 100)}, " +
                 "effectiveRatio=${"%.4f%%".format(effectiveRatio * 100)} " +
-                "(BUY≥${MCAP_RATIO_BUY * 100}%, STRONG≥${MCAP_RATIO_STRONG * 100}%), " +
+                "(BUY>0, SELL≥${MCAP_RATIO_SELL * 100}%, STRONG≥${MCAP_RATIO_STRONG * 100}%), " +
                 "priorTrendRatio=${"%.2f".format(priorTrendRatio)} (STRONG격상≥$TREND_CLARITY_THRESHOLD), " +
                 "foreignerAligned=$foreignerAligned, marketCap=${marketCap}억"
         }
@@ -684,8 +684,8 @@ class RecommendService(
      * 분류 규칙 우선순위:
      * 1. 외국인 BLOCK → **강반대(K≥3.0) HOLD / 중간반대(1.5~3.0) 방향 유지** (추천·매매 공통 방향)
      * 2. STRONG 격상 (연기금 K ≥ 3.0 또는 외국인 시총 비중 ≥ 0.1%) + prior 추세 명확(B' ≥ 70%) → STRONG
-     * 3. 외국인 시총 비중 ≥ MCAP_RATIO_BUY (0.05%) → BUY/SELL
-     * 4. **(옵션 B)** 외국인 방향성 동조 (판정 기간 추세 일관) → BUY/SELL ← 신규: 시총 비중 미달 구제
+     * 3. 외국인이 일반 기준 충족 → BUY(최근 합계가 순매수) / SELL(시총의 0.05% 이상 순매도)
+     * 4. **(옵션 B)** 외국인 방향성 동조 (판정 기간 추세 일관) → BUY/SELL ← 시총 비중 미달 구제 (주로 매도)
      * 5. 그 외 → HOLD
      *
      * BLOCK 처리 — 추천·매매 **방향(direction) 일치**: 외국인 강반대(K≥3.0)면 HOLD(방향 동결),
@@ -717,7 +717,7 @@ class RecommendService(
             holdingMode && position == Position.SELL && penfndK >= K_TREND_OVERRIDE -> "STRONG_$sideName"
             penfndK >= K_STRONG_OVERRIDE && !priorTrendUnclear -> "STRONG_$sideName"
             foreignerEffectiveRatio >= MCAP_RATIO_STRONG && !priorTrendUnclear -> "STRONG_$sideName"
-            foreignerEffectiveRatio >= MCAP_RATIO_BUY -> sideName
+            meetsForeignerBar(foreignerEffectiveRatio, isBuy = position == Position.BUY) -> sideName
             foreignerAligned -> sideName  // 옵션 B: 시총 비중 미달이지만 외국인 일관 추세
             else -> "HOLD"
         }
@@ -833,7 +833,7 @@ class RecommendService(
         val today = amounts.first()
         val cum = sinceEntry.sumOf(::amountOf)
 
-        // 매수 추천은 5일 신호지만 보유평가는 2/10 을 유지하므로 진입 신호도 진입 직전 2일로 잰다(재현도 같은 방식)
+        // 추천은 5일 신호지만 보유평가는 2/10 을 유지하므로 진입 신호도 진입 직전 2일로 잰다(재현도 같은 방식)
         val signalRows = entry8?.let { e -> dated.filter { it.dt!! < e }.take(BASE_WINDOW.recent) }
             ?.takeIf { it.size == BASE_WINDOW.recent }
         val signalSum = signalRows?.sumOf(::amountOf)?.toDouble()
@@ -1145,14 +1145,13 @@ class RecommendService(
         internal fun exceedsFetchFailureLimit(failed: Int, total: Int): Boolean =
             total > 0 && failed.toDouble() / total > MAX_FETCH_FAILURE_RATIO
 
-        /** 매도 추천·보유평가(추가 매수 포함)의 판정 기간 */
+        /** 보유평가(추가 매수·매도)의 판정 기간 */
         internal val BASE_WINDOW = SignalWindow(recent = 2, prior = 10)
-        /** 매수 추천의 판정 기간 — 20년 재현에서 2/10 보다 낙폭이 크게 작았다. 신규 상장은 기간을 다 채운 뒤부터 */
-        private val BUY_PICK_WINDOW = SignalWindow(recent = 5, prior = 20, requireFull = true)
-
-        /** 추천의 판정 기간 — 추천 생성과 사유 문장이 함께 쓴다 */
-        internal fun pickWindow(originSide: String?): SignalWindow =
-            if (originSide == Position.BUY.name) BUY_PICK_WINDOW else BASE_WINDOW
+        /**
+         * 추천(매수·매도)의 판정 기간 — 추천 생성과 사유 문장이 함께 쓴다. 신규 상장은 기간을 다 채운 뒤부터.
+         * 20년 재현에서 매수는 2/10 보다 낙폭이 크게 작았고, 매도는 이후 주가가 비슷한 종목보다 더 오르는 오류가 조금 줄었다.
+         */
+        internal val PICK_WINDOW = SignalWindow(recent = 5, prior = 20, requireFull = true)
 
         private const val K_SIGNAL = 1.5          // 연기금 시그널 통과 임계 (평균/평균)
         private const val K_BLOCK = 1.5           // 외국인 차단 임계 (평균/평균)
@@ -1169,8 +1168,18 @@ class RecommendService(
         internal fun high52wBuyBlocked(distFromHigh52w: Double?): Boolean =
             distFromHigh52w != null && distFromHigh52w < HIGH52W_BUY_BLOCK_PCT
         private const val TREND_CLARITY_THRESHOLD = 0.7 // prior 강도 비율 임계 (미만이면 STRONG 격하)
-        private const val MCAP_RATIO_BUY = 0.0005    // 0.05%
+        private const val MCAP_RATIO_SELL = 0.0005   // 0.05% — 일반 매도의 외국인 순매도 규모 기준 (일반 매수는 규모를 보지 않음)
         private const val MCAP_RATIO_STRONG = 0.001  // 0.1%
+
+        /**
+         * 외국인 매매가 일반 등급 기준을 채웠는지 — 추천·보유평가, 등급과 사유 문장이 함께 쓴다.
+         * 매수는 최근 기간 합계가 순매수이기만 하면 되고, 매도는 시총의 0.05% 이상 팔아야 한다.
+         * (20년 재현: 매수 쪽만 낮추면 수익이 늘었지만 보유 매도까지 낮추면 오를 종목을 일찍 팔아 줄었다)
+         *
+         * @param ratio 추천 방향이면 양수인 외국인 시총 비중
+         */
+        private fun meetsForeignerBar(ratio: Double, isBuy: Boolean): Boolean =
+            if (isBuy) ratio > 0 else ratio >= MCAP_RATIO_SELL
         private const val MARKET_CAP_UNIT_WON = 100_000_000L  // 키움 ka10001 mac 필드: 억원 단위
         private const val KIWOOM_BROKER_NAME = "키움증권"
         private const val STREAK_LOOKBACK_DAYS = 45L      // history / 운영 사이클 조회 기간
@@ -1300,7 +1309,7 @@ class RecommendService(
             val strongKBar = fmtX(K_STRONG_OVERRIDE)
             val trendBar = "%.0f%%".format(TREND_CLARITY_THRESHOLD * 100)
             val strongBar = "%.2f%%".format(MCAP_RATIO_STRONG * 100)
-            val buyBar = "%.2f%%".format(MCAP_RATIO_BUY * 100)
+            val sellBar = "%.2f%%".format(MCAP_RATIO_SELL * 100)
 
             // 보유평가 수급 지속 판정 — 양방향 반전 K 미달 종목. 방향 미확정 가드보다 먼저 (FLOW 등급은 originSide 가 있지만 K 가 없음).
             if (flow != null) {
@@ -1361,6 +1370,8 @@ class RecommendService(
             val kStr = fmtX(k)
             val eff = (frgnrMcapRatio ?: 0.0).let { if (isBuy) it else -it }
             val effStr = "%.3f%%".format(abs(eff) * 100)
+            // 매수는 규모를 보지 않아 아주 작은 값도 등급을 가른다 — 0.000% 로 보이지 않게 한다
+            val ratioStr = if (abs(eff) * 100 < 0.001) "0.001% 미만" else effStr
             val bpPct = priorTrendRatio?.let { "%.0f%%".format(it * 100) }
             val strongByK = k >= K_STRONG_OVERRIDE
             val strongByMcap = eff >= MCAP_RATIO_STRONG
@@ -1378,7 +1389,10 @@ class RecommendService(
                 strongByK -> "연기금이 앞 ${window.prior}일보다 ${kStr}배 강하게 ${boughtSold}습니다"
                 else -> "외국인이 시가총액의 ${effStr}를 ${sideKr}해 기준(${strongBar})을 넘었습니다"
             }
-            val mcapNormalPhrase = "외국인이 시가총액의 ${effStr}를 ${sideKr}해 기준(${buyBar})을 넘었습니다"
+            val meetsBar = meetsForeignerBar(eff, isBuy)
+            val mcapNormalPhrase = if (isBuy) {
+                "외국인이 최근 ${window.recent}일 합계로 순매수했습니다(시가총액의 ${ratioStr})"
+            } else "외국인이 시가총액의 ${effStr}를 매도해 기준(${sellBar})을 넘었습니다"
             val alignedPhrase = "외국인이 ${window.total}일 동안 대체로 같은 방향을 유지했습니다"
 
             when {
@@ -1404,12 +1418,12 @@ class RecommendService(
                         "다만 최근 매매가 ${bpPct}만 한 방향이라 꾸준함 기준(${trendBar})에 미달해, 강한 신호로는 인정하지 않았습니다."
                     else "다만 꾸준함 기준(${trendBar})에 미달해 강한 신호로는 인정하지 않았습니다(당시 수치는 미저장)."
                     parts += when {
-                        eff >= MCAP_RATIO_BUY -> "$mcapNormalPhrase. 그래서 일반 ${sideKr}로 판단했습니다."
+                        meetsBar -> "$mcapNormalPhrase. 그래서 일반 ${sideKr}로 판단했습니다."
                         foreignerAligned == true -> "$alignedPhrase. 그래서 일반 ${sideKr}로 판단했습니다."
                         else -> "받쳐줄 다른 근거도 없어 보류(HOLD)했습니다."
                     }
                 }
-                eff >= MCAP_RATIO_BUY -> {
+                meetsBar -> {
                     parts += "연기금 ${sideKr} 강도가 ${kStr}배로 기준(${strongKBar}배)에 못 미쳤습니다."
                     parts += "$mcapNormalPhrase. 그래서 일반 ${sideKr}로 판단했습니다."
                 }
@@ -1419,9 +1433,11 @@ class RecommendService(
                 }
                 else -> {
                     parts += "연기금 ${sideKr} 강도가 ${kStr}배로 기준(${strongKBar}배)에 못 미쳤습니다."
-                    parts += if (eff < 0)
-                        "외국인은 오히려 반대 방향으로 시가총액의 ${effStr}만큼 움직였습니다. 근거가 없어 보류(HOLD)했습니다."
-                    else "외국인 ${sideKr} 규모도 시가총액의 ${effStr}로 기준(${buyBar})에 못 미쳐 보류(HOLD)했습니다."
+                    parts += when {
+                        eff < 0 -> "외국인은 오히려 반대 방향으로 움직였습니다(시가총액의 ${ratioStr}). 근거가 없어 보류(HOLD)했습니다."
+                        isBuy -> "외국인도 최근 ${window.recent}일 합계로 순매수하지 않아 보류(HOLD)했습니다."
+                        else -> "외국인 매도 규모도 시가총액의 ${effStr}로 기준(${sellBar})에 못 미쳐 보류(HOLD)했습니다."
+                    }
                 }
             }
             return parts.joinToString(" ")

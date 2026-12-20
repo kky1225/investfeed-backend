@@ -28,7 +28,7 @@ data class AdminRecommendPickRes(
     val penfndK: Double?,              // 연기금 K (≥3.0 + B′통과 → STRONG)
     val frgnrBlocked: Boolean?,        // 외국인 반대매매 BLOCK 여부
     val frgnrOppositeK: Double?,       // 외국인 반대 K (BLOCK 강도 — 강반대 3.0↑ HOLD / 중간 1.5~3.0 방향유지)
-    val frgnrMcapRatio: Double?,       // 외국인 시총비중 signed (≥0.1% STRONG / ≥0.05% 일반)
+    val frgnrMcapRatio: Double?,       // 외국인 시총비중 signed (≥0.1% STRONG / 일반: 매수 >0, 매도 ≥0.05%)
     val frgnrSameDirK: Double?,        // 외국인 동조 K (history 만)
     val priorTrendRatio: Double?,      // B′ 추세 명확성 비율 (≥0.7 STRONG 격상 게이트)
     val foreignerAligned: Boolean?,    // 옵션B: 외국인 판정 기간 추세 동조

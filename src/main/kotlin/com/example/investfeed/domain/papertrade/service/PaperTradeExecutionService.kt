@@ -256,7 +256,7 @@ class PaperTradeExecutionService(
         val normalBlocked = RiskPreset.NORMAL.blockedCategories() // {정리매매, 투자위험}
         stockPickRepository.findAll().forEach { p ->
             val cd = normCd(p.stkCd) ?: return@forEach
-            // 보유 종목은 아래 holding_grade(2/10)만 따른다. 평가가 실패한 날 추천 등급(매수 5/20)을 대신 쓰면
+            // 보유 종목은 아래 holding_grade(2/10)만 따른다. 평가가 실패한 날 추천 등급(5/20)을 대신 쓰면
             // 판정 기간이 섞이므로, 등급 없음 → 기본 HOLD 로 그날은 사지도 팔지도 않는다.
             if (cd in holdings) return@forEach
             p.penfndK?.let { pickK[cd] = it }
