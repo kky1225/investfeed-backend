@@ -23,8 +23,8 @@ class SchedulerCycleEvaluator(
 
     companion object {
         val CYCLE_START_TIME: LocalTime = LocalTime.of(22, 0)
-        private val MAX_GRACE: Duration = Duration.ofMinutes(10)
-        private val MIN_GRACE: Duration = Duration.ofMinutes(1)
+        // 정상 실행은 예정 시각 ±1초 안에 시작하므로(최근 120일 실측) 1분이 지나도 흔적이 없으면 미실행으로 본다
+        private val GRACE: Duration = Duration.ofMinutes(1)
         private val FIRE_SKEW: Duration = Duration.ofSeconds(30)
         private val MIN_TRACKED_INTERVAL: Duration = Duration.ofDays(1)
     }
@@ -72,20 +72,13 @@ class SchedulerCycleEvaluator(
             holidayService.isHoliday(nextDue.toLocalDate().plusDays(scheduler.holidayOffsetDays))
         ) return SchedulerFireStatus.NONE
 
-        if (nextDue.plus(graceOf(expressions, nextDue)).isBefore(now)) return SchedulerFireStatus.MISSED
+        if (nextDue.plus(GRACE).isBefore(now)) return SchedulerFireStatus.MISSED
 
         return SchedulerFireStatus.NONE
     }
 
     private fun nextAfter(expressions: List<CronExpression>, from: LocalDateTime): LocalDateTime? =
         expressions.mapNotNull { it.next(from) }.minOrNull()
-
-    private fun graceOf(expressions: List<CronExpression>, first: LocalDateTime): Duration {
-        val interval = intervalOf(expressions, first.minusNanos(1)) ?: return MAX_GRACE
-        return interval.multipliedBy(2)
-            .coerceAtMost(MAX_GRACE)
-            .coerceAtLeast(MIN_GRACE)
-    }
 
     private fun intervalOf(expressions: List<CronExpression>, from: LocalDateTime): Duration? {
         val first = nextAfter(expressions, from) ?: return null
