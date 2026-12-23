@@ -62,6 +62,10 @@ toss:
 upbit:
   default-url: https://api.upbit.com
 
+# WTI·국제 금 시세 (공개 조회, 키 없음)
+binance:
+  futures-url: https://fapi.binance.com
+
 naver-stock:
   api-url: https://api.stock.naver.com
   mobile-url: https://m.stock.naver.com

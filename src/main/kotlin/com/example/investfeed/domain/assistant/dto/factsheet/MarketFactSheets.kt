@@ -12,6 +12,7 @@ data class QuoteFact(
     val changeAmount: Double? = null,
     val delayStatus: String? = null,
     val staleAt: LocalDateTime? = null,   // 수집 후 10분 넘게 갱신되지 않은 값이면 그 마지막 갱신 시각 (브리핑에 "몇 시 기준" 표기)
+    val source: String? = null,           // 이름 옆에 적을 출처 (WTI·국제 금)
 )
 
 data class IndexFact(

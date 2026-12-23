@@ -76,8 +76,6 @@ class NaverMarketIndexCrawler(
         )
 
         private val POLLING_PATHS = mapOf(
-            MarketIndexType.WTI to "/api/polling/marketindex/energy/CLcv1",
-            MarketIndexType.GOLD_INTERNATIONAL to "/api/polling/marketindex/metals/GCcv1",
             MarketIndexType.DOLLAR_INDEX to "/api/polling/marketindex/exchange/.DXY",
         )
 
@@ -208,7 +206,7 @@ class NaverMarketIndexCrawler(
             fetchAll(POLLING_PATHS.map { (type, path) -> type to "$naverPcUrl$path" }) { type, body -> parsePollingIndex(type, body, now) } +
             fetchAll(BOND_PATHS.map { (type, path) -> type to "$naverApiUrl$path" }) { type, body -> parseBondDetail(type, body, now) }
 
-        // 네이버 장애면 21건이 한꺼번에 실패하므로 연결·HTTP 실패는 한 번 실행에 error 1건으로 묶는다 (해석 실패는 항목마다 이미 error)
+        // 네이버 장애면 19건이 한꺼번에 실패하므로 연결·HTTP 실패는 한 번 실행에 error 1건으로 묶는다 (해석 실패는 항목마다 이미 error)
         // 종류가 섞여 있으면 첫 실패의 종류로 남긴다
         val requestFailed = results.mapNotNull { (type, r) -> (r as? FetchResult.RequestFailed)?.let { type to it } }
         requestFailed.firstOrNull()?.let { (_, first) ->

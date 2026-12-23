@@ -1,6 +1,7 @@
 package com.example.investfeed.domain.marketindex.scheduler
 
 import com.example.investfeed.domain.marketindex.crawler.NaverMarketIndexCrawler
+import com.example.investfeed.domain.marketindex.service.CommodityQuoteService
 import com.example.investfeed.domain.marketindex.service.MarketIndexService
 import com.example.investfeed.domain.monitoring.enum.SchedulerCron
 import com.example.investfeed.domain.monitoring.enum.SchedulerName
@@ -11,6 +12,7 @@ import org.springframework.stereotype.Component
 @Component
 class MarketIndexScheduler(
     private val crawler: NaverMarketIndexCrawler,
+    private val commodityQuoteService: CommodityQuoteService,
     private val marketIndexService: MarketIndexService,
     private val schedulerLogService: SchedulerLogService,
 ) {
@@ -18,13 +20,10 @@ class MarketIndexScheduler(
     @Scheduled(cron = SchedulerCron.MARKET_INDEX, scheduler = "fastScheduler")
     fun crawlAndSave() {
         schedulerLogService.execute(SchedulerName.MarketIndexScheduler) {
-            val list = crawler.crawl()
-
-            if (list.isEmpty()) {
-                return@execute
-            }
-
-            marketIndexService.saveAll(list)
+            // 네이버: 지수·환율·금리
+            marketIndexService.saveAll(crawler.crawl())
+            // 바이낸스: WTI·국제 금. 느리거나 실패해도 위 저장이 밀리지 않게 따로 저장한다
+            marketIndexService.saveAll(commodityQuoteService.currentQuotes())
         }
     }
 }

@@ -3,6 +3,7 @@ paths:
   - "src/main/kotlin/com/example/investfeed/kiwoom/**"
   - "src/main/kotlin/com/example/investfeed/toss/**"
   - "src/main/kotlin/com/example/investfeed/upbit/**"
+  - "src/main/kotlin/com/example/investfeed/binance/**"
   - "src/main/kotlin/com/example/investfeed/feargreed/**"
   - "src/main/kotlin/com/example/investfeed/global/**"
   - "src/main/kotlin/com/example/investfeed/totp/**"

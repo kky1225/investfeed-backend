@@ -16,7 +16,7 @@
 - domain/: 클라이언트 직접 통신 API (controller, service, repository, dto)
 - internal/: investfeed-assistant(Python)가 호출하는 `/internal/assistant/*` (도구·타임라인)
 - common/: 예외, 보안, 유틸 / global/: 설정, 상수, 코루틴, 공휴일, ratelimit
-- 그 외 패키지: 외부 API 연동 (kiwoom, toss, upbit, naver, ecos, fred, feargreed, telegram, pressrelease, totp)
+- 그 외 패키지: 외부 API 연동 (kiwoom, toss, upbit, binance, naver, ecos, fred, feargreed, telegram, pressrelease, totp)
 
 ## 설계 문서 (docs/)
 작업 대상과 관련된 문서만 읽을 것

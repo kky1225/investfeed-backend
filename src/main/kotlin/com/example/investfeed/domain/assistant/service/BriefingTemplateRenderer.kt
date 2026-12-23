@@ -115,6 +115,8 @@ object BriefingTemplateRenderer {
     private fun staleNote(q: QuoteFact): String =
         q.staleAt?.let { " _(${monthDay(it.toLocalDate())} ${it.format(HHMM)} 기준)_" } ?: ""
 
+    private fun sourceNote(q: QuoteFact): String = q.source?.let { " _($it)_" } ?: ""
+
     fun renderKrPre(sheet: KrPreFactSheet): Rendered {
         val sections = mutableListOf<Section>()
         if (!sheet.krHoliday) sections += recommendSection(sheet.recommend)
@@ -162,8 +164,8 @@ object BriefingTemplateRenderer {
         val rows = listOfNotNull(
             m.usdKrw?.let { "| 원/달러 | ${num(it.price, 1)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r, 2) } ?: "-"} |" },
             m.dollarIndex?.let { "| 달러인덱스 | ${num(it.price, 2)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r, 2) } ?: "-"} |" },
-            m.gold?.let { "| 금 | ${num(it.price, 1)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r) } ?: "-"} |" },
-            m.wti?.let { "| WTI | ${num(it.price, 2)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r) } ?: "-"} |" },
+            m.gold?.let { "| 금${sourceNote(it)} | ${num(it.price, 1)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r) } ?: "-"} |" },
+            m.wti?.let { "| WTI${sourceNote(it)} | ${num(it.price, 2)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r) } ?: "-"} |" },
         )
         if (rows.isEmpty()) return failedSection("P4", "매크로")
         return okSection("P4", "매크로", "| 항목 | 값 | 등락 |\n|---|---|---|\n" + rows.joinToString("\n"))

@@ -8,6 +8,7 @@ enum class ApiProvider(val label: String, val logName: String, val dailyLimit: L
     KIWOOM("키움증권", "키움", null),
     TOSS("토스증권", "토스", null),
     UPBIT("Upbit", "업비트", null),
+    BINANCE("Binance", "바이낸스", null),                            // 공개 시세 조회, IP당 분당 가중치 2,400 (일일 한도 없음)
     FRED("FRED", "FRED", null),
     ECOS("ECOS (한국은행)", "ECOS", null),                          // 공식 문서상 일일 한도 미공개 (rate limit 위주로 추정)
     FEAR_GREED("Fear & Greed", "Fear&Greed", null),

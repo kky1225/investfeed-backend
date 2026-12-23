@@ -8,6 +8,8 @@ import com.example.investfeed.domain.index.dto.res.IndexInfo
 import com.example.investfeed.domain.index.repository.IndexInvestorDailyRepository
 import com.example.investfeed.domain.index.service.IndexService
 import com.example.investfeed.domain.marketindex.MarketIndexType
+import com.example.investfeed.domain.marketindex.dto.res.MarketIndexRes
+import com.example.investfeed.domain.marketindex.service.CommodityQuoteService
 import com.example.investfeed.domain.marketindex.service.MarketIndexService
 import com.example.investfeed.domain.recommend.repository.StockPickRepository
 import com.example.investfeed.domain.sect.dto.req.SectListReq
@@ -34,6 +36,7 @@ class MarketFactSheetService(
     private val sectClient: SectClient,
     private val sectChartClient: SectChartClient,
     private val marketIndexService: MarketIndexService,
+    private val commodityQuoteService: CommodityQuoteService,
     private val candleClient: CandleClient,
     private val cryptoService: CryptoService,
     private val usTreasuryService: UsTreasuryService,
@@ -315,8 +318,16 @@ class MarketFactSheetService(
             krTreasuryFallbackService.latestClose(type, tradeDate)?.let { YieldFact(name, it.value, it.changeBp, fallbackDate = it.tradeDate) }
         }.takeIf { it.isNotEmpty() }?.let { KrTreasuryFact(it) }
 
-    fun fetchQuote(type: MarketIndexType): QuoteFact? {
-        val res = marketIndexService.getMarketIndex(type) ?: return null
+    fun fetchQuote(type: MarketIndexType): QuoteFact? = marketIndexService.getMarketIndex(type)?.let(::toQuoteFact)
+
+    /** WTI·국제 금은 방금 끝난 장의 시세를 조회한다. 실패하면 화면용으로 저장해 둔 값을 쓰되, 이미 새 장의 값으로 바뀌었으면 쓰지 않는다 */
+    private fun fetchCommodityQuote(type: MarketIndexType): QuoteFact? {
+        val quote = commodityQuoteService.lastClosedQuote(type)
+            ?: marketIndexService.getMarketIndex(type)?.takeUnless { commodityQuoteService.isAfterLastClosedSession(it) }
+        return quote?.let(::toQuoteFact)
+    }
+
+    private fun toQuoteFact(res: MarketIndexRes): QuoteFact? {
         val price = TemplateFormat.parse(res.price) ?: return null
         // 네이버 수집이 실패하면 Redis(TTL 1일)에 옛 값이 남는다 → 값은 쓰되 마지막 갱신 시각을 함께 넘겨 "몇 시 기준"으로 표기
         return QuoteFact(
@@ -325,14 +336,15 @@ class MarketFactSheetService(
             changeAmount = TemplateFormat.parse(res.changeAmount),
             delayStatus = res.delayStatus,
             staleAt = marketIndexService.staleAt(res),
+            source = res.source,
         )
     }
 
     private fun fetchMacro(): MacroFact = MacroFact(
         usdKrw = fetchOrNull("환율") { fetchQuote(MarketIndexType.USD_KRW) },
         dollarIndex = fetchOrNull("달러인덱스") { fetchQuote(MarketIndexType.DOLLAR_INDEX) },
-        gold = fetchOrNull("금") { fetchQuote(MarketIndexType.GOLD_INTERNATIONAL) },
-        wti = fetchOrNull("WTI") { fetchQuote(MarketIndexType.WTI) },
+        gold = fetchOrNull("금") { fetchCommodityQuote(MarketIndexType.GOLD_INTERNATIONAL) },
+        wti = fetchOrNull("WTI") { fetchCommodityQuote(MarketIndexType.WTI) },
     )
 
     fun collectCoinDaily(tradeDate: LocalDate, asOf: LocalDateTime): CoinDailyFactSheet = CoinDailyFactSheet(
