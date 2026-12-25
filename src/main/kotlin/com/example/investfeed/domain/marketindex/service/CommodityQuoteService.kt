@@ -57,12 +57,13 @@ class CommodityQuoteService(
 
     /**
      * 가장 최근에 끝난 장의 마지막 가격과 그 장의 등락 (장전 브리핑용).
-     * 여름에는 07:00 KST 가 새 장이 열리는 시각이라 지금 시세를 쓰면 간밤 등락이 사라진다
+     * 여름에는 07:00 KST 가 새 장이 열리는 시각이라 지금 시세를 쓰면 간밤 등락이 사라진다.
+     * 브리핑은 하루 한 번만 만들므로 일시 장애 때 한 번 더 조회한다
      */
     fun lastClosedQuote(type: MarketIndexType): MarketIndexRes? {
         val commodity = COMMODITIES.firstOrNull { it.type == type } ?: return null
         val now = Instant.now()
-        return quoteOrNull(commodity, lastClosedTradeDate(now), now)
+        return quoteOrNull(commodity, lastClosedTradeDate(now), now, retry = true)
     }
 
     /** 저장해 둔 시세 [res] 가 가장 최근에 끝난 장보다 뒤에 열린 장의 값인지 */
@@ -70,11 +71,11 @@ class CommodityQuoteService(
         lastOpenedTradeDate(res.updatedAt.atZone(ZoneId.systemDefault()).toInstant()).isAfter(lastClosedTradeDate(Instant.now()))
 
     /** [tradeDate] 장의 시세. 그 장이 이미 끝났으면 마감 시각 가격 */
-    private fun quoteOrNull(commodity: Commodity, tradeDate: LocalDate, now: Instant): MarketIndexRes? {
+    private fun quoteOrNull(commodity: Commodity, tradeDate: LocalDate, now: Instant, retry: Boolean = false): MarketIndexRes? {
         val closeAt = closeAt(tradeDate)
-        val price = priceOrNull(commodity, minOf(now, closeAt), "현재가") ?: return null
+        val price = priceOrNull(commodity, minOf(now, closeAt), "현재가", retry) ?: return null
         val settledAt = ZonedDateTime.of(previousTradeDate(tradeDate), commodity.settleTime, NY).toInstant()
-        val change = settlePriceOrNull(commodity, settledAt)?.let { base -> (price - base) to (price / base - 1) * 100 }
+        val change = settlePriceOrNull(commodity, settledAt, retry)?.let { base -> (price - base) to (price / base - 1) * 100 }
 
         return MarketIndexRes(
             type = commodity.type.name,
@@ -89,14 +90,14 @@ class CommodityQuoteService(
     }
 
     /** 정산 시각 가격. 지난 시각의 값이라 바뀌지 않으므로 상품마다 마지막으로 받은 것을 기억해 둔다 */
-    private fun settlePriceOrNull(commodity: Commodity, settledAt: Instant): Double? {
+    private fun settlePriceOrNull(commodity: Commodity, settledAt: Instant, retry: Boolean): Double? {
         settlePrices[commodity.type]?.takeIf { it.settledAt == settledAt }?.let { return it.price }
-        return priceOrNull(commodity, settledAt, "직전 정산 시각 가격")
+        return priceOrNull(commodity, settledAt, "직전 정산 시각 가격", retry)
             ?.also { settlePrices[commodity.type] = SettlePrice(settledAt, it) }
     }
 
-    private fun priceOrNull(commodity: Commodity, at: Instant, label: String): Double? =
-        runCatching { binanceFuturesClient.getPriceAt(commodity.symbol, at) }
+    private fun priceOrNull(commodity: Commodity, at: Instant, label: String, retry: Boolean): Double? =
+        runCatching { binanceFuturesClient.getPriceAt(commodity.symbol, at, retry) }
             .onFailure { log.failure(it) { "[${commodity.type.displayName}] $label 조회 실패" } }
             .getOrNull()
 
