@@ -44,6 +44,15 @@ data class MacroFact(
     val dollarIndex: QuoteFact?,
     val gold: QuoteFact?,
     val wti: QuoteFact?,
+    val koreaEtf: OvernightFact? = null,   // 예전 저장분은 null
+)
+
+/** 한국 장이 쉬는 동안의 움직임 — 직전 거래일 마감([baseAt], KST)부터 브리핑 시각까지 */
+data class OvernightFact(
+    val price: Double,
+    val changeRate: Double?,
+    val baseAt: LocalDateTime,
+    val source: String,
 )
 
 data class CoinDayFact(

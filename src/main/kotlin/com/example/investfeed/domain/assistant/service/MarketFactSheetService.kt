@@ -1,5 +1,6 @@
 package com.example.investfeed.domain.assistant.service
 
+import com.example.investfeed.binance.client.BinanceFuturesClient
 import com.example.investfeed.common.util.failure
 import com.example.investfeed.domain.assistant.dto.factsheet.*
 import com.example.investfeed.domain.circuitbreaker.service.CircuitBreakerService
@@ -37,6 +38,7 @@ class MarketFactSheetService(
     private val sectChartClient: SectChartClient,
     private val marketIndexService: MarketIndexService,
     private val commodityQuoteService: CommodityQuoteService,
+    private val binanceFuturesClient: BinanceFuturesClient,
     private val candleClient: CandleClient,
     private val cryptoService: CryptoService,
     private val usTreasuryService: UsTreasuryService,
@@ -57,6 +59,8 @@ class MarketFactSheetService(
         const val KOSDAQ = "101"
         const val KOSDAQ150 = "150"
         const val STREAK_LOOKBACK = 10
+        private const val KOREA_ETF_SYMBOL = "EWYUSDT"
+        private const val BINANCE_SOURCE = "바이낸스"
         private val CB_INDEX_NAME = mapOf("KOSPI" to "코스피", "KOSDAQ" to "코스닥")
         private val KR_TREASURY_TYPES = listOf(
             MarketIndexType.KR_TREASURY_2Y, MarketIndexType.KR_TREASURY_3Y, MarketIndexType.KR_TREASURY_5Y,
@@ -95,7 +99,7 @@ class MarketFactSheetService(
             krHoliday = krHoliday,
             krPrev = fetchOrNull("어제 국내장") { fetchPrevIndexes(asOf) },
             recommend = fetchOrNull("오늘 추천") { fetchRecommendations() },
-            macro = fetchOrNull("매크로") { fetchMacro() },
+            macro = fetchOrNull("매크로") { fetchMacro(asOf) },
             sessionChange = if (krHoliday) null else fetchOrNull("장 시각") { sessionChangeOf(tradeDate) },
         )
     }
@@ -340,12 +344,28 @@ class MarketFactSheetService(
         )
     }
 
-    private fun fetchMacro(): MacroFact = MacroFact(
+    private fun fetchMacro(asOf: LocalDateTime): MacroFact = MacroFact(
         usdKrw = fetchOrNull("환율") { fetchQuote(MarketIndexType.USD_KRW) },
         dollarIndex = fetchOrNull("달러인덱스") { fetchQuote(MarketIndexType.DOLLAR_INDEX) },
         gold = fetchOrNull("금") { fetchCommodityQuote(MarketIndexType.GOLD_INTERNATIONAL) },
         wti = fetchOrNull("WTI") { fetchCommodityQuote(MarketIndexType.WTI) },
+        koreaEtf = fetchOrNull("한국 ETF") { fetchOvernightKoreaEtf(asOf) },
     )
+
+    /**
+     * 직전 거래일 국내 정규장 마감부터 [asOf] 까지 한국 ETF(EWY)의 움직임. 그날 국내 시가를 미리 가늠하는 값이다.
+     * 미국 거래소의 EWY 등락률은 전날 국내 장중에 이미 반영된 움직임까지 섞여 있어, 24시간 거래되는 바이낸스 가격으로 직접 계산한다
+     */
+    private fun fetchOvernightKoreaEtf(asOf: LocalDateTime): OvernightFact {
+        val prevDate = holidayService.lastTradingDay(asOf.toLocalDate().minusDays(1))
+        val baseAt = prevDate.atTime(krMarketSessionService.of(prevDate).close)
+        fun priceAt(at: LocalDateTime) =
+            binanceFuturesClient.getPriceAt(KOREA_ETF_SYMBOL, at.atZone(UsMarketCalendarService.KST).toInstant(), retry = true)
+
+        val price = priceAt(asOf)
+        val base = fetchOrNull("한국 ETF 비교 가격") { priceAt(baseAt) }
+        return OvernightFact(price = price, changeRate = base?.let { (price / it - 1) * 100 }, baseAt = baseAt, source = BINANCE_SOURCE)
+    }
 
     fun collectCoinDaily(tradeDate: LocalDate, asOf: LocalDateTime): CoinDailyFactSheet = CoinDailyFactSheet(
         tradeDate = tradeDate,

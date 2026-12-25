@@ -117,6 +117,9 @@ object BriefingTemplateRenderer {
 
     private fun sourceNote(q: QuoteFact): String = q.source?.let { " _($it)_" } ?: ""
 
+    /** 다른 항목은 전일 대비라, 비교 시각이 다른 값에는 "12/23(수) 15:30 대비"를 붙인다 */
+    private fun baseNote(o: OvernightFact): String = "_(${monthDay(o.baseAt.toLocalDate())} ${o.baseAt.format(HHMM)} 대비)_"
+
     fun renderKrPre(sheet: KrPreFactSheet): Rendered {
         val sections = mutableListOf<Section>()
         if (!sheet.krHoliday) sections += recommendSection(sheet.recommend)
@@ -162,13 +165,15 @@ object BriefingTemplateRenderer {
     private fun macroSection(m: MacroFact?): Section {
         m ?: return failedSection("P4", "매크로")
         val rows = listOfNotNull(
+            m.koreaEtf?.let { "| 밤사이 한국 ETF(EWY) _(${it.source})_ | ${num(it.price, 2)} | ${it.changeRate?.let { r -> "${coloredRate(r, 2)} ${baseNote(it)}" } ?: "-"} |" },
             m.usdKrw?.let { "| 원/달러 | ${num(it.price, 1)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r, 2) } ?: "-"} |" },
             m.dollarIndex?.let { "| 달러인덱스 | ${num(it.price, 2)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r, 2) } ?: "-"} |" },
             m.gold?.let { "| 금${sourceNote(it)} | ${num(it.price, 1)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r) } ?: "-"} |" },
             m.wti?.let { "| WTI${sourceNote(it)} | ${num(it.price, 2)}${staleNote(it)} | ${it.changeRate?.let { r -> coloredRate(r) } ?: "-"} |" },
         )
         if (rows.isEmpty()) return failedSection("P4", "매크로")
-        return okSection("P4", "매크로", "| 항목 | 값 | 등락 |\n|---|---|---|\n" + rows.joinToString("\n"))
+        // 첫 열은 왼쪽 정렬로 지정해야 좁은 화면에서 줄바꿈된다 (아니면 표가 넘쳐 등락 열이 가려진다)
+        return okSection("P4", "매크로", "| 항목 | 값 | 등락 |\n|:---|---|---|\n" + rows.joinToString("\n"))
     }
 
     fun renderKrHoldings(personal: PersonalFactSheet?): Rendered =
