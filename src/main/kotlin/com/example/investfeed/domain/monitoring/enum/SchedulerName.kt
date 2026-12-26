@@ -28,7 +28,7 @@ enum class SchedulerName(
     CircuitBreakerSubscribeScheduler(SchedulerType.FAST, 60, "매분(정규장, 0J 상시 구독)", blockedOnHoliday = true),
     CircuitBreakerCheckScheduler(SchedulerType.FAST, 60, "매초(정규장, 서킷브레이커 1분 유지 판정)", blockedOnHoliday = true),
     KiwoomSocketCleanupScheduler(SchedulerType.FAST, 60, "매분(유휴 키움 소켓 정리)", crons = listOf(SchedulerCron.KIWOOM_SOCKET_CLEANUP)),
-    TossSocketCleanupScheduler(SchedulerType.FAST, 60, "매분(유휴 토스 소켓 정리)", crons = listOf(SchedulerCron.TOSS_SOCKET_CLEANUP)),
+    TossSocketCleanupScheduler(SchedulerType.FAST, 60, "매분(유휴 토스 소켓 정리·등락률 기준 전환)", crons = listOf(SchedulerCron.TOSS_SOCKET_CLEANUP)),
     StreamHeartbeatScheduler(SchedulerType.FAST, 60, "30초 (실시간 소켓 하트비트)", crons = listOf(SchedulerCron.STREAM_HEARTBEAT)),
     // SLOW (주기)
     RecommendTodayDirectionScheduler(

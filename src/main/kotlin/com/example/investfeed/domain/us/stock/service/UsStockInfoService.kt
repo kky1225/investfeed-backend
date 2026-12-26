@@ -181,8 +181,18 @@ class UsStockInfoService(
             emptyList()
         }
 
-        val sessionBase = runBlocking { usSessionBaseService.currentBases(listOf(stkCd)) }
-            ?.let { b -> b.closes[stkCd]?.let { UsSessionBase(sessionLabel = b.session.label, regularClose = it) } }
+        // 장 이름은 부가 정보라 조회에 실패해도 상세 전체를 실패시키지 않는다.
+        val sessionBase = try {
+            runBlocking { usSessionBaseService.quoteSession(stkCd) }?.let { s ->
+                UsSessionBase(
+                    sessionLabel = s.label, regularOpen = s.session == null,
+                    regularChangeAmount = s.regularChange?.amount, regularChangeRate = s.regularChange?.rate,
+                )
+            }
+        } catch (e: Exception) {
+            log.failure(e) { "미국 장 이름 조회 실패 : stkCd=$stkCd" }
+            null
+        }
 
         return UsStockDetailRes(
             usStockInfo = withStreamChange(mapUsStockInfo(info, resolveIsEtf(req.stexTp, stkCd)), stkCd),

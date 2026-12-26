@@ -4,13 +4,15 @@ data class UsStockDetailRes(
     val usStockInfo: UsStockInfo,
     val chartList: List<UsStockChart>,
     val dailyPriceList: List<UsStockDailyPrice>,
-    val sessionBase: UsSessionBase? = null, // 데이·프리·애프터마켓 등락률 기준 (토스 연동 회원만, 정규장·휴장이면 null)
+    val sessionBase: UsSessionBase? = null, // 현재 장 표시 (토스 연동 회원만)
     val watchlistGroupIds: List<Long> = emptyList(), // 이 종목이 들어 있는 내 관심 그룹. 비어 있지 않으면 하트를 채운다
 )
 
 data class UsSessionBase(
-    val sessionLabel: String, // 데이마켓 / 프리마켓 / 애프터마켓
-    val regularClose: Double, // 기준 정규장 공식 종가 (USD). 데이·프리=직전 거래일, 애프터=그날
+    val sessionLabel: String, // 데이마켓 / 프리마켓 / 정규장 / 애프터마켓. usStockInfo 의 등락률이 이 장의 등락률이다
+    val regularOpen: Boolean, // 정규장 중인지. 화면이 일봉 차트에 실시간 가격을 넘길지 정한다 (장외 가격은 넘기지 않는다)
+    val regularChangeAmount: Double? = null, // 방금 끝난 정규장의 등락 금액 (USD). 애프터마켓부터 다음 데이마켓 전까지만 (주말 포함)
+    val regularChangeRate: Double? = null, // 방금 끝난 정규장의 등락률 (%)
 )
 
 data class UsStockInfo(

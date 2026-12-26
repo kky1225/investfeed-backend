@@ -27,11 +27,10 @@ class WatchlistToolService(
     data class WatchItem(
         val code: String, val name: String, val market: StockMarket, val exchange: String?, val link: String, val currency: String,
         val price: Double?, val changeRate: Double?,
-        val sessionRate: Double? = null,  // 미국 데이·프리·애프터마켓 등락률 (토스 연동 회원만)
     )
     data class WatchlistCard(
         val groupId: Long, val kind: WatchlistKind, val groupName: String, val link: String,
-        val sessionLabel: String?, val items: List<WatchItem>,
+        val items: List<WatchItem>,
     )
 
     fun watchlist(memberId: Long, kind: WatchlistKind?, group: String?, groupId: Long?): Any {
@@ -86,14 +85,12 @@ class WatchlistToolService(
                 val rows = watchlistService.getItems(memberId, g.groupId)
                 WatchlistCard(
                     g.groupId, g.kind, g.name, "/stock/watchlist/list/${g.groupId}",
-                    sessionLabel = rows.firstNotNullOfOrNull { it.sessionLabel },
                     items = rows.map { r ->
                         // 키움 현재가는 부호가 붙어 온다 ("-70000")
                         val price = TemplateFormat.parse(r.curPrc)?.let { abs(it) }
                         if (r.stexTp != null) WatchItem(
                             r.stkCd, r.stkNm, StockMarket.US, r.stexTp, "/us-stock/detail/${r.stexTp}/${r.stkCd}", "USD",
                             price, TemplateFormat.parse(r.fluRt),
-                            sessionRate = r.regularClose?.takeIf { it > 0 }?.let { close -> price?.let { (it / close - 1) * 100 } },
                         ) else WatchItem(
                             r.stkCd, r.stkNm, StockMarket.KR, r.mrktNm, "/stock/detail/${r.stkCd}", "KRW",
                             price, TemplateFormat.parse(r.fluRt),
@@ -102,7 +99,7 @@ class WatchlistToolService(
                 )
             }
             WatchlistKind.CRYPTO -> WatchlistCard(
-                g.groupId, g.kind, g.name, "/crypto/watchlist/list/${g.groupId}", null,
+                g.groupId, g.kind, g.name, "/crypto/watchlist/list/${g.groupId}",
                 cryptoWatchlistService.getItems(memberId, g.groupId).map { r ->
                     WatchItem(r.market, r.koreanName, StockMarket.CRYPTO, null, "/crypto/detail/${r.market}", "KRW",
                         r.tradePrice, r.signedChangeRate?.let { it * 100 })

@@ -161,9 +161,9 @@ class PersonalBriefingService(
             ticker to runCatching { usStockClient.usStockInfo(KiwoomUsStockInfoReq(stex_tp = h.stexTp!!, stk_cd = ticker)) }
                 .onFailure { log.failure(it) { "미국 종목 시세 조회 실패 $ticker" } }.getOrNull()
         }
-        // 토스 연동 회원은 웹과 같이 토스 기준 등락률 (미연동이면 키움 값). 브리핑은 회원 문맥(withMember) 안에서 만든다
+        // 토스 연동 회원은 토스 종가 기준 (미연동이면 키움 값). 하루 수익이라 애프터마켓에도 화면과 달리 어제 종가 대비다. 브리핑은 회원 문맥(withMember) 안에서 만든다
         val changes = runBlocking {
-            usSessionBaseService.streamPriceChanges(quotes.mapValues { (_, q) -> TemplateFormat.parse(q?.cur_prc)?.let { abs(it) } })
+            usSessionBaseService.dayPriceChanges(quotes.mapValues { (_, q) -> TemplateFormat.parse(q?.cur_prc)?.let { abs(it) } })
         }
         val items = usRows.map { h ->
             val ticker = h.usStkCd ?: h.stkCd.substringBefore("_")

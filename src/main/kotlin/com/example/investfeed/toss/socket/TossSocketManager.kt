@@ -63,6 +63,8 @@ class TossSocketManager(
         true
     }
 
+    fun isConnected(loginId: String): Boolean = connections[loginId]?.client?.isOpen == true
+
     /** 화면 구독만 비운다. 연결은 유지하고, 연결이 없으면 새로 만들지 않는다 */
     fun clear(loginId: String) = synchronized(lock(loginId)) {
         val connection = connections[loginId]?.takeIf { it.client.isOpen && it.symbols.isNotEmpty() } ?: return

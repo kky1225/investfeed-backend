@@ -168,12 +168,6 @@ class WatchlistService(
                     item.preSig = it.predPreSig
                 }
             }
-            runBlocking { usSessionBaseService.currentBases(usItems.map { it.stkCd }) }?.let { b ->
-                usItems.forEach { item ->
-                    item.sessionLabel = b.session.label
-                    item.regularClose = b.closes[item.stkCd]
-                }
-            }
         }
 
         return watchlistItemRes

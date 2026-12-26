@@ -15,6 +15,7 @@ class TossSocketCleanupScheduler(
     fun releaseIdleConnections() {
         schedulerLogService.execute(SchedulerName.TossSocketCleanupScheduler) {
             tossStreamClient.releaseIdleConnections()
+            tossStreamClient.refreshBases()
         }
     }
 }

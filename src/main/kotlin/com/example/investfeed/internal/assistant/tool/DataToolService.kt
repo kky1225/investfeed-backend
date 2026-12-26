@@ -239,7 +239,7 @@ class DataToolService(
         val high: Double?, val low: Double?, val high52w: Double?, val low52w: Double?,
         val title: String = name,   // 카드 제목(상세형) — 1종목 제목·비교 블록 제목 모두. 미국은 풀네임, 티커는 화면이 옆 칸으로
         val basis: String? = null,  // 기준 표기 "10/15(수) 종가"·"10/17(금) 장중"·"현지 10/15(수) 종가". 코인 실시간은 null
-        val session: SessionQuote? = null,  // 미국 데이·프리·애프터마켓 등락률 (토스 연동 회원만). 없으면 키움 값만 보인다
+        val session: SessionQuote? = null,  // 미국 현재 장 이름과 등락률 (토스 연동 회원만). 없으면 키움 값만 보인다
         val profile: StockProfile? = null,  // 종목 기본 정보 (현재 시세만. 날짜 지정 시세·코인은 null)
     )
 
@@ -258,7 +258,11 @@ class DataToolService(
 
     data class LastDividend(val baseDate: String?, val kind: String?, val amount: Double?, val payDate: String?)
 
-    data class SessionQuote(val label: String, val regularClose: Double, val regularCloseDate: String, val changeAmount: Double, val changeRate: Double)
+    /** regularChange*: 방금 끝난 정규장의 등락. 애프터마켓부터 다음 데이마켓 전까지만 (종목 상세와 같음) */
+    data class SessionQuote(
+        val label: String, val regularClose: Double, val regularCloseDate: String, val changeAmount: Double, val changeRate: Double,
+        val regularChangeAmount: Double? = null, val regularChangeRate: Double? = null,
+    )
 
     /** 여러 종목 중 일부만 그날 조회할 수 없을 때 (예: 미국만 휴장) — 조회된 카드와 안내 문장을 함께 */
     data class QuoteAnswer(val quotes: List<StockQuote>, val notice: String)
@@ -393,12 +397,13 @@ class DataToolService(
     }
 
     private fun sessionQuote(code: String, price: Double): SessionQuote? =
-        runCatching { runBlocking { usSessionBaseService.currentBases(listOf(code)) } }
+        runCatching { runBlocking { usSessionBaseService.quoteSession(code) } }
             .onFailure { log.failure(it) { "미국 장구분 기준 종가 조회 실패 $code" } }.getOrNull()
-            ?.let { b ->
-                b.closes[code]?.let { close ->
-                    SessionQuote(b.session.label, close, TemplateFormat.monthDay(b.baseDate), price - close, (price / close - 1) * 100)
-                }
+            ?.let { s ->
+                SessionQuote(
+                    s.label, s.regularClose, TemplateFormat.monthDay(s.baseDate), price - s.regularClose, (price / s.regularClose - 1) * 100,
+                    regularChangeAmount = s.regularChange?.amount, regularChangeRate = s.regularChange?.rate,
+                )
             }
 
     private fun usTickBasis(stexTp: String, code: String): String? =
