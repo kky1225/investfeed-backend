@@ -356,16 +356,14 @@ class CryptoService(
     }
 
     fun listCryptoRanks(): List<CryptoRankItem> {
-        val krwMarkets = marketClient.getKrwMarkets()
-        val marketCodes = krwMarkets.joinToString(",") { it.market }
+        val tickers = tickerClient.getKrwTickers()
 
-        val tickers = tickerClient.getTickers(marketCodes)
-
-        return tickers.mapNotNull { ticker ->
-            val marketInfo = krwMarkets.find { it.market == ticker.market } ?: return@mapNotNull null
+        // 마켓 목록은 1시간 캐시라, 그사이 상장폐지돼 시세가 없는 코인은 뺀다
+        return marketClient.getKrwMarkets().mapNotNull { marketInfo ->
+            val ticker = tickers[marketInfo.market] ?: return@mapNotNull null
 
             CryptoRankItem(
-                market = ticker.market ?: "",
+                market = marketInfo.market,
                 koreanName = marketInfo.korean_name,
                 englishName = marketInfo.english_name,
                 tradePrice = ticker.trade_price ?: 0.0,
