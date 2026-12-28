@@ -38,24 +38,11 @@ class CryptoManualHoldingService(
             return ManualHoldingListRes(balance = memberBroker.balance, holdings = emptyList())
         }
 
-        val priceMap = fetchCurrentPrices(holdings.map { it.stkCd })
+        val tickers = tickerClient.getKrwTickers()
 
         return ManualHoldingListRes(
             balance = memberBroker.balance,
-            holdings = holdings.map { holding ->
-                val ticker = priceMap[holding.stkCd]
-                ManualHoldingItem(
-                    id = holding.id,
-                    stkCd = holding.stkCd,
-                    stkNm = holding.stkNm,
-                    purPrice = holding.purPrice ?: 0,
-                    quantity = holding.quantity ?: 0,
-                    purAmt = holding.purAmt ?: 0,
-                    curPrc = ticker?.trade_price?.toLong()?.toString() ?: "0",
-                    fluRt = ticker?.signed_change_rate?.let { String.format("%.2f", it * 100) } ?: "0",
-                    basePric = ticker?.prev_closing_price?.toLong()?.toString() ?: "0"
-                )
-            }
+            holdings = holdings.map { toItem(it, tickers[it.stkCd]) }
         )
     }
 
@@ -85,20 +72,7 @@ class CryptoManualHoldingService(
             )
         )
 
-        val priceMap = fetchCurrentPrices(listOf(holding.stkCd))
-        val ticker = priceMap[holding.stkCd]
-
-        return ManualHoldingItem(
-            id = holding.id,
-            stkCd = holding.stkCd,
-            stkNm = holding.stkNm,
-            purPrice = holding.purPrice ?: 0,
-            quantity = holding.quantity ?: 0,
-            purAmt = holding.purAmt ?: 0,
-            curPrc = ticker?.trade_price?.toLong()?.toString() ?: "0",
-            fluRt = ticker?.signed_change_rate?.let { String.format("%.2f", it * 100) } ?: "0",
-            basePric = ticker?.prev_closing_price?.toLong()?.toString() ?: "0"
-        )
+        return toItem(holding, tickerClient.getKrwTickers()[holding.stkCd])
     }
 
     @Transactional
@@ -112,20 +86,7 @@ class CryptoManualHoldingService(
         holding.purAmt = req.purAmt
         holding.updatedAt = LocalDateTime.now()
 
-        val priceMap = fetchCurrentPrices(listOf(holding.stkCd))
-        val ticker = priceMap[holding.stkCd]
-
-        return ManualHoldingItem(
-            id = holding.id,
-            stkCd = holding.stkCd,
-            stkNm = holding.stkNm,
-            purPrice = holding.purPrice ?: 0,
-            quantity = holding.quantity ?: 0,
-            purAmt = holding.purAmt ?: 0,
-            curPrc = ticker?.trade_price?.toLong()?.toString() ?: "0",
-            fluRt = ticker?.signed_change_rate?.let { String.format("%.2f", it * 100) } ?: "0",
-            basePric = ticker?.prev_closing_price?.toLong()?.toString() ?: "0"
-        )
+        return toItem(holding, tickerClient.getKrwTickers()[holding.stkCd])
     }
 
     @Transactional
@@ -156,14 +117,18 @@ class CryptoManualHoldingService(
         return memberBroker.balance
     }
 
-    private fun fetchCurrentPrices(stkCds: List<String>): Map<String, UpbitTickerRes> {
-        if (stkCds.isEmpty()) return emptyMap()
-
-        val markets = stkCds.joinToString(",")
-        val res = tickerClient.getTickers(markets)
-
-        return res.associateBy { it.market ?: "" }
-    }
+    private fun toItem(holding: MemberHolding, ticker: UpbitTickerRes?) = ManualHoldingItem(
+        id = holding.id,
+        stkCd = holding.stkCd,
+        stkNm = holding.stkNm,
+        purPrice = holding.purPrice ?: 0,
+        quantity = holding.quantity ?: 0,
+        purAmt = holding.purAmt ?: 0,
+        curPrc = ticker?.trade_price?.toLong()?.toString() ?: "0",
+        fluRt = ticker?.signed_change_rate?.let { String.format("%.2f", it * 100) } ?: "0",
+        basePric = ticker?.prev_closing_price?.toLong()?.toString() ?: "0",
+        noQuote = ticker?.trade_price == null,
+    )
 
     private fun getMemberId(): Long {
         val userDetails = SecurityContextHolder.getContext().authentication?.principal as? CustomUserDetails

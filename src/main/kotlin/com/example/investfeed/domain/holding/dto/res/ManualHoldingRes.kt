@@ -14,5 +14,6 @@ data class ManualHoldingItem(
     val purAmt: Long,
     val curPrc: String,
     val fluRt: String,
-    val basePric: String
+    val basePric: String,
+    val noQuote: Boolean = false, // 원화 시세가 없는 코인 (HoldingItem.noQuote 와 같음)
 )

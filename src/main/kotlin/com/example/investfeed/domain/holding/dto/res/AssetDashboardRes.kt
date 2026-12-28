@@ -51,6 +51,7 @@ data class BrokerHoldingItem(
     val curPrc: String,
     val purAmt: Long,
     val quantity: Double,
+    val noQuote: Boolean = false, // 원화 시세가 없는 코인 (HoldingItem.noQuote 와 같음)
 )
 
 data class UnifiedHoldingItem(
@@ -63,4 +64,5 @@ data class UnifiedHoldingItem(
     val prftRt: String,
     val possRt: String,
     val brokerName: String,
+    val noQuote: Boolean = false, // 원화 시세가 없는 코인 (HoldingItem.noQuote 와 같음)
 )

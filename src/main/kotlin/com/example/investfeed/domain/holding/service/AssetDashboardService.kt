@@ -176,6 +176,7 @@ class AssetDashboardService(
                         curPrc = item.curPrc,
                         purAmt = item.purAmt.toLongOrNull() ?: 0,
                         quantity = item.rmndQty.toDoubleOrNull() ?: 0.0,
+                        noQuote = item.noQuote,
                     ))
                     UnifiedHoldingItem(
                         stkCd = item.stkCd,
@@ -187,6 +188,7 @@ class AssetDashboardService(
                         prftRt = item.prftRt,
                         possRt = "0",
                         brokerName = broker.broker.name,
+                        noQuote = item.noQuote,
                     )
                 })
             } else {
@@ -196,17 +198,21 @@ class AssetDashboardService(
                 bHoldingCount = res.holdings.size
                 for (item in res.holdings) {
                     val evltAmt = (item.curPrc.toLongOrNull() ?: 0) * item.quantity
-                    val evltPl = evltAmt - item.purAmt
+                    val evltPl = if (item.noQuote) 0L else evltAmt - item.purAmt
                     val prftRt = if (item.purAmt > 0) evltPl.toDouble() / item.purAmt * 100 else 0.0
-                    bEvltAmt += evltAmt
-                    bPurAmt += item.purAmt
-                    cryptoEvltAmt += evltAmt
-                    cryptoPurAmt += item.purAmt
+                    // 시세 없는 코인은 원금도 합계에서 뺀다 (연동 보유와 같은 기준)
+                    if (!item.noQuote) {
+                        bEvltAmt += evltAmt
+                        bPurAmt += item.purAmt
+                        cryptoEvltAmt += evltAmt
+                        cryptoPurAmt += item.purAmt
+                    }
                     bHoldings.add(BrokerHoldingItem(
                         stkCd = item.stkCd,
                         curPrc = item.curPrc,
                         purAmt = item.purAmt,
                         quantity = item.quantity.toDouble(),
+                        noQuote = item.noQuote,
                     ))
                     cryptoHoldings.add(UnifiedHoldingItem(
                         stkCd = item.stkCd,
@@ -215,9 +221,10 @@ class AssetDashboardService(
                         purAmt = item.purAmt,
                         evltAmt = evltAmt,
                         evltPl = evltPl,
-                        prftRt = String.format("%.2f", prftRt),
+                        prftRt = if (item.noQuote) "-" else String.format("%.2f", prftRt),
                         possRt = "0",
                         brokerName = broker.broker.name,
+                        noQuote = item.noQuote,
                     ))
                 }
             }

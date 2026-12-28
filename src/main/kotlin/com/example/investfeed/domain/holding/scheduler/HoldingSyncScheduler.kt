@@ -175,8 +175,8 @@ class HoldingSyncScheduler(
             .filter { it.member.role.code != "ADMIN" }
         if (upbitApiKeys.isEmpty()) return "업비트 대상 없음"
 
-        val marketNames = try {
-            marketClient.getKrwMarkets().associate { it.market.removePrefix("KRW-") to it.korean_name }
+        val coinNames = try {
+            marketClient.getCoinNames()
         } catch (e: Exception) {
             log.failure(e) { "업비트 마켓 목록 조회 실패, 코인 보유 동기화 건너뜀" }
             return "업비트 마켓 목록 조회 실패로 건너뜀"
@@ -189,22 +189,19 @@ class HoldingSyncScheduler(
         upbitApiKeys.forEach { apiKey ->
             try {
                 val accounts = cryptoHoldingClient.getAccounts(apiKey.appKey, apiKey.secretKey)
-                val holdings = accounts
+                val currencies = accounts
                     .filter { it.currency != "KRW" && it.unit_currency == "KRW" }
-                    .mapNotNull { account ->
-                        val currency = account.currency ?: return@mapNotNull null
-                        val name = marketNames[currency] ?: return@mapNotNull null
-                        "KRW-$currency" to name
-                    }
+                    .mapNotNull { it.currency }
 
-                memberHoldingSyncService.sync(
+                memberHoldingSyncService.syncCoins(
                     memberId = apiKey.member.id,
-                    holdings = holdings,
+                    currencies = currencies,
+                    coinNames = coinNames,
                     broker = upbitBroker
                 )
 
                 successCount++
-                log.debug { "업비트 보유코인 동기화: ${apiKey.member.loginId} (${holdings.size}건)" }
+                log.debug { "업비트 보유코인 동기화: ${apiKey.member.loginId} (${currencies.size}건)" }
             } catch (e: InvalidApiKeyException) {
                 authFailCount++
                 log.warn { "업비트 보유코인 동기화 인증 실패: loginId=${apiKey.member.loginId}, apiKeyId=${apiKey.id}" }

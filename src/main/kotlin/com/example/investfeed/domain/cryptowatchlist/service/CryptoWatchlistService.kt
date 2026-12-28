@@ -74,10 +74,9 @@ class CryptoWatchlistService(
 
         if (items.isEmpty()) return items
 
-        val markets = items.joinToString(",") { it.market }
-        val tickers = tickerClient.getTickers(markets)
+        val tickers = tickerClient.getKrwTickers()
         items.forEach { item ->
-            val ticker = tickers.find { it.market == item.market }
+            val ticker = tickers[item.market]
             item.tradePrice = ticker?.trade_price
             item.signedChangeRate = ticker?.signed_change_rate
             item.change = ticker?.change

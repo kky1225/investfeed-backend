@@ -58,26 +58,17 @@ class CryptoHoldingService(
             )
         }
 
-        // 마켓 코드로 변환하여 현재가 조회
-        val marketNames = marketClient.getKrwMarkets().associate { it.market.removePrefix("KRW-") to it }
-        val markets = coinAccounts.mapNotNull { account ->
-            val market = "KRW-${account.currency}"
-            if (marketNames.containsKey(account.currency)) market else null
-        }
-
-        val tickerMap = if (markets.isNotEmpty()) {
-            tickerClient.getTickers(markets.joinToString(","))
-                .associateBy { it.market?.removePrefix("KRW-") ?: "" }
-        } else emptyMap()
+        val coinNames = marketClient.getCoinNames()
+        val tickerMap = tickerClient.getKrwTickers()
 
         var totPurAmt = 0.0
         var totEvltAmt = 0.0
 
         val holdingList = coinAccounts.mapNotNull { account ->
             val currency = account.currency ?: return@mapNotNull null
-            val ticker = tickerMap[currency]
-            val marketInfo = marketNames[currency]
             val market = "KRW-$currency"
+            val ticker = tickerMap[market]
+            val noQuote = ticker?.trade_price == null
 
             val balance = account.balance?.toDoubleOrNull() ?: 0.0
             val locked = account.locked?.toDoubleOrNull() ?: 0.0
@@ -88,24 +79,28 @@ class CryptoHoldingService(
 
             val purAmt = avgBuyPrice * totalQty
             val evltAmt = curPrice * totalQty
-            val evltPl = evltAmt - purAmt
+            // 시세가 없으면 가치를 알 수 없으므로 손익을 내지 않고 원금도 합계에서 뺀다
+            val evltPl = if (noQuote) 0.0 else evltAmt - purAmt
             val prftRt = if (purAmt > 0) (evltPl / purAmt) * 100 else 0.0
 
-            totPurAmt += purAmt
-            totEvltAmt += evltAmt
+            if (!noQuote) {
+                totPurAmt += purAmt
+                totEvltAmt += evltAmt
+            }
 
             HoldingItem(
                 stkCd = market,
-                stkNm = marketInfo?.korean_name ?: currency,
+                stkNm = currency, // 저장된 이름으로 아래에서 바꾼다
                 curPrc = curPrice.toLong().toString(),
                 purPric = avgBuyPrice.toLong().toString(),
                 purAmt = purAmt.toLong().toString(),
                 evltAmt = evltAmt.toLong().toString(),
                 evltvPrft = evltPl.toLong().toString(),
-                prftRt = String.format("%.2f", prftRt),
+                prftRt = if (noQuote) "-" else String.format("%.2f", prftRt),
                 rmndQty = String.format("%.8f", totalQty),
                 possRt = "0",
                 predClosePric = prevClosePrice.toLong().toString(),
+                noQuote = noQuote,
             )
         }
 
@@ -120,9 +115,10 @@ class CryptoHoldingService(
         val totPrftRt = if (totPurAmt > 0) (totEvltPl / totPurAmt) * 100 else 0.0
 
         // DB 동기화
-        memberHoldingSyncService.sync(
+        memberHoldingSyncService.syncCoins(
             memberId = memberId,
-            holdings = holdingListWithPossRt.map { it.stkCd to it.stkNm },
+            currencies = coinAccounts.mapNotNull { it.currency },
+            coinNames = coinNames,
             broker = upbitBroker
         )
 
@@ -130,7 +126,7 @@ class CryptoHoldingService(
         val memberHoldings = memberHoldingRepository.findByMemberIdAndBrokerIdOrderByDisplayOrderAsc(memberId, upbitBroker.id)
         val holdingMap = holdingListWithPossRt.associateBy { it.stkCd }
         val sortedHoldingList = memberHoldings.mapNotNull { mh ->
-            holdingMap[mh.stkCd]?.copy(id = mh.id)
+            holdingMap[mh.stkCd]?.copy(id = mh.id, stkNm = mh.stkNm)
         }
 
         return HoldingListRes(

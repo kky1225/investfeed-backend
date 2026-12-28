@@ -192,7 +192,8 @@ class PersonalBriefingService(
                     val items = res.holdingList.map { h ->
                         val qty = TemplateFormat.parse(h.rmndQty) ?: 0.0
                         val name = h.stkNm.ifBlank { h.stkCd.removePrefix("KRW-") }
-                        val day = runCatching { marketFactSheetService.coinDay(h.stkCd, name, dayDate) }.getOrNull()
+                        // 원화 시세가 없는 코인은 일봉도 없어 조회하면 오류만 남는다
+                        val day = if (h.noQuote) null else runCatching { marketFactSheetService.coinDay(h.stkCd, name, dayDate) }.getOrNull()
                         val eval = day?.let { it.close * qty }
                         val dayChange = day?.prevClose?.let { pc -> (day.close - pc) * qty }
                         HoldingFact(code = h.stkCd, name = name, link = "/crypto/detail/${h.stkCd}", dayRate = day?.changeRate, dayChange = dayChange, totalRate = TemplateFormat.parse(h.prftRt), eval = eval,
@@ -211,9 +212,9 @@ class PersonalBriefingService(
             val cur = h.curPrc.toLongOrNull() ?: 0L
             val eval = cur * h.quantity
             HoldingItem(id = h.id, stkCd = h.stkCd, stkNm = h.stkNm, curPrc = h.curPrc, purPric = h.purPrice.toString(), purAmt = h.purAmt.toString(),
-                evltAmt = eval.toString(), evltvPrft = (eval - h.purAmt).toString(),
-                prftRt = if (h.purAmt > 0) String.format("%.2f", (eval - h.purAmt).toDouble() / h.purAmt * 100) else "0",
-                rmndQty = h.quantity.toString(), possRt = "0", predClosePric = h.basePric)
+                evltAmt = eval.toString(), evltvPrft = if (h.noQuote) "0" else (eval - h.purAmt).toString(),
+                prftRt = if (h.noQuote) "-" else if (h.purAmt > 0) String.format("%.2f", (eval - h.purAmt).toDouble() / h.purAmt * 100) else "0",
+                rmndQty = h.quantity.toString(), possRt = "0", predClosePric = h.basePric, noQuote = h.noQuote)
         }
         return HoldingListRes(totPurAmt = "0", totEvltAmt = items.sumOf { it.evltAmt.toLongOrNull() ?: 0L }.toString(), totEvltPl = "0", totPrftRt = "0", balance = res.balance.toString(), holdingList = items)
     }

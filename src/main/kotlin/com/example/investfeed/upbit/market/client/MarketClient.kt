@@ -62,4 +62,8 @@ class MarketClient(
     fun getKrwMarkets(): List<UpbitMarketRes> {
         return getMarketAll().filter { it.market.startsWith("KRW-") }
     }
+
+    /** 코인 기호 → 한글명. BTC·USDT 마켓에만 있는 코인도 들어 있다 */
+    fun getCoinNames(): Map<String, String> =
+        getMarketAll().associate { it.market.substringAfter('-') to it.korean_name }
 }

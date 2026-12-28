@@ -60,6 +60,21 @@ class MemberHoldingSyncService(
     }
 
     /**
+     * 업비트 보유 코인 저장. 화면 조회와 자정 동기화가 같은 기준으로 저장하게 함께 쓴다.
+     * 원화 마켓에 없는 코인도 저장하며, 이름은 업비트 한글명 → 저장된 이름 → 코인 기호 순으로 쓴다.
+     */
+    @Transactional
+    fun syncCoins(memberId: Long, currencies: List<String>, coinNames: Map<String, String>, broker: Broker) {
+        val savedNames = memberHoldingRepository.findByMemberIdAndBrokerIdOrderByDisplayOrderAsc(memberId, broker.id)
+            .associate { it.stkCd to it.stkNm }
+        val holdings = currencies.map { currency ->
+            val market = "KRW-$currency"
+            market to (coinNames[currency] ?: savedNames[market] ?: currency)
+        }
+        sync(memberId, holdings, broker)
+    }
+
+    /**
      * 수동(BrokerType.MANUAL) 보유종목의 stkNm 을 키움 API 응답값과 비교해 다르면 UPDATE.
      * 자동 키움 보유종목은 HoldingSyncScheduler 가 처리하므로 제외.
      * 일 1회 WatchlistSyncScheduler 에서 호출.

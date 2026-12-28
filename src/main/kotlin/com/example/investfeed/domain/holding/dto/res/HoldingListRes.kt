@@ -33,4 +33,5 @@ data class HoldingItem(
     val evltvPrftUsd: String? = null, // 평가손익 (USD)
     val sessionLabel: String? = null, // 미국 데이·프리·애프터마켓 (토스 연동 회원만)
     val regularClose: Double? = null, // 장구분 등락률 기준 정규장 종가 (USD)
+    val noQuote: Boolean = false, // 원화 시세가 없는 코인. 가격 칸은 "-" 로 보여 주고 합계에서 뺀다
 )

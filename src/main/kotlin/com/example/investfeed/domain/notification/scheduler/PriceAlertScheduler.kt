@@ -130,7 +130,7 @@ class PriceAlertScheduler(
             val holdingHits = mutableListOf<HoldingAlertHit>()
             val targetHits = mutableListOf<PriceTargetHit>()
             var stockDataMap: Map<String, com.example.investfeed.kiwoom.stock.dto.res.KiwoomStockInterest>? = null
-            var tickerMap: Map<String?, com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes>? = null
+            var tickerMap: Map<String, com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes>? = null
 
             try {
                 stockDataMap = checkStockAlerts(holdings.filter { it.stkCd.endsWith(KR_SUFFIX) }, holdingHits, excluded)
@@ -268,7 +268,7 @@ class PriceAlertScheduler(
         cryptoHoldings: List<MemberHolding>,
         hits: MutableList<HoldingAlertHit>,
         excluded: Set<Long>,
-    ): Map<String?, com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes> {
+    ): Map<String, com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes> {
         val groups = cryptoWatchlistGroupRepository.findAll().filterNot { it.memberId in excluded }
         val groupToMember = groups.associate { it.id to it.memberId }
         val watchlist = if (groups.isEmpty()) emptyList() else cryptoWatchlistItemRepository.findByGroupIdIn(groups.map { it.id })
@@ -276,7 +276,7 @@ class PriceAlertScheduler(
         val (memberCryptos, heldKeys) = targets(watchlist, cryptoHoldings)
         if (memberCryptos.isEmpty()) return emptyMap()
 
-        val tickerMap = tickerClient.getTickers(memberCryptos.map { it.code }.distinct().joinToString(",")).associateBy { it.market }
+        val tickerMap = tickerClient.getKrwTickers()
         val today = LocalDate.now().format(YYYYMMDD)
 
         for (item in memberCryptos) {
@@ -335,26 +335,22 @@ class PriceAlertScheduler(
         }
     }
 
-    private fun checkCryptoPriceTargets(tickerMap: Map<String?, com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes>, hits: MutableList<PriceTargetHit>, excluded: Set<Long>) {
+    private fun checkCryptoPriceTargets(tickerMap: Map<String, com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes>, hits: MutableList<PriceTargetHit>, excluded: Set<Long>) {
         val targets = priceTargetRepository.findByAssetType(AssetType.CRYPTO).filterNot { it.memberId in excluded }
         if (targets.isEmpty()) return
 
-        // tickerMap에 없는 종목은 별도 조회
-        val missingMarkets = targets.map { it.assetCode }.filter { it !in tickerMap }.distinct()
-        val additionalMap = if (missingMarkets.isNotEmpty()) {
+        // 급등락 확인에서 받은 원화 마켓 전체 시세를 쓴다. 볼 코인이 없었거나 조회에 실패했을 때만 비어 있어 다시 조회한다
+        val tickers = tickerMap.ifEmpty {
             try {
-                tickerClient.getTickers(missingMarkets.joinToString(","))
-                    .associateBy { it.market }
+                tickerClient.getKrwTickers()
             } catch (e: Exception) {
                 log.failure(e) { "목표가 코인 현재가 조회 실패" }
-                emptyMap()
+                return
             }
-        } else emptyMap()
-
-        val combinedMap = tickerMap + additionalMap
+        }
 
         for (target in targets) {
-            val ticker = combinedMap[target.assetCode] ?: continue
+            val ticker = tickers[target.assetCode] ?: continue
             val tradePrice = ticker.trade_price ?: continue
 
             val reached = when (target.direction) {
