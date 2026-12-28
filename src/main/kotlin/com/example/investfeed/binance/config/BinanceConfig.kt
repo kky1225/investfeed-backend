@@ -22,7 +22,7 @@ class BinanceConfig(
         provider = ApiProvider.BINANCE,
         baseUrl = futuresUrl,
         headers = mapOf("Accept" to "application/json"),
-        responseTimeout = Duration.ofSeconds(5),   // 1분마다 도는 수집에서 최대 4건을 차례로 부른다
+        responseTimeout = Duration.ofSeconds(5),   // 1분마다 도는 수집에서 최대 8건을 차례로 부른다
         innerFilters = listOf(binanceRetryFilter),
     )
 }

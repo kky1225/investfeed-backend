@@ -22,7 +22,7 @@ class MarketIndexScheduler(
         schedulerLogService.execute(SchedulerName.MarketIndexScheduler) {
             // 네이버: 지수·환율·금리
             marketIndexService.saveAll(crawler.crawl())
-            // 바이낸스: WTI·국제 금. 느리거나 실패해도 위 저장이 밀리지 않게 따로 저장한다
+            // 바이낸스: 원자재(국제 금·WTI·은·구리). 느리거나 실패해도 위 저장이 밀리지 않게 따로 저장한다
             marketIndexService.saveAll(commodityQuoteService.currentQuotes())
         }
     }

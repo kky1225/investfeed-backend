@@ -17,7 +17,7 @@ import java.time.ZonedDateTime
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * WTI·국제 금 시세. 네이버가 CME 상품을 로그인 사용자에게만 주기 시작해(2026-12-17) 바이낸스 무기한 선물 가격으로 보여 준다.
+ * 원자재(국제 금·WTI·은·구리) 시세. 네이버가 CME 상품을 로그인 사용자에게만 주기 시작해(2026-12-17) 바이낸스 무기한 선물 가격으로 보여 준다.
  *
  * 바이낸스는 24시간 거래되지만 CME 장 시간(뉴욕 전날 18:00 ~ 당일 17:00)에 맞춘다:
  * - 장이 쉬는 동안(평일 1시간·주말·미국 증시 휴장일)에는 직전 장의 마지막 가격에서 멈춘다
@@ -31,8 +31,8 @@ class CommodityQuoteService(
 ) {
     private val log = KotlinLogging.logger {}
 
-    /** [settleTime]: CME 정산 시각 (뉴욕) */
-    private data class Commodity(val type: MarketIndexType, val symbol: String, val settleTime: LocalTime)
+    /** [settleTime]: CME 정산 시각 (뉴욕), [decimals]: 가격·등락폭의 소수 자릿수 */
+    private data class Commodity(val type: MarketIndexType, val symbol: String, val settleTime: LocalTime, val decimals: Int = 2)
 
     private data class SettlePrice(val settledAt: Instant, val price: Double)
     private val settlePrices = ConcurrentHashMap<MarketIndexType, SettlePrice>()
@@ -42,6 +42,8 @@ class CommodityQuoteService(
         private val COMMODITIES = listOf(
             Commodity(MarketIndexType.GOLD_INTERNATIONAL, "XAUUSDT", LocalTime.of(13, 30)),
             Commodity(MarketIndexType.WTI, "CLUSDT", LocalTime.of(14, 30)),
+            Commodity(MarketIndexType.SILVER, "XAGUSDT", LocalTime.of(13, 25)),
+            Commodity(MarketIndexType.COPPER, "COPPERUSDT", LocalTime.of(13, 0), decimals = 3),   // 파운드당 달러라 값이 작다
         )
         private val NY: ZoneId = MarketTimeUtil.US_ZONE
         private val SESSION_OPEN: LocalTime = LocalTime.of(18, 0)    // 거래일 전날
@@ -80,8 +82,8 @@ class CommodityQuoteService(
         return MarketIndexRes(
             type = commodity.type.name,
             name = commodity.type.displayName,
-            price = "%,.2f".format(price),
-            changeAmount = change?.let { signed(it.first) } ?: "-",
+            price = "%,.${commodity.decimals}f".format(price),
+            changeAmount = change?.let { signed(it.first, commodity.decimals) } ?: "-",
             changeRate = change?.let { "${signed(it.second)}%" } ?: "-",
             delayStatus = if (now.isBefore(closeAt)) "실시간" else "장마감",
             updatedAt = LocalDateTime.ofInstant(now, ZoneId.systemDefault()),
@@ -120,5 +122,6 @@ class CommodityQuoteService(
     private fun closeAt(tradeDate: LocalDate): Instant = ZonedDateTime.of(tradeDate, SESSION_CLOSE, NY).toInstant()
 
     /** 반올림한 값이 0 이면 부호를 붙이지 않는다 */
-    private fun signed(value: Double): String = "%+,.2f".format(value).let { if (it.drop(1) == "0.00") "0.00" else it }
+    private fun signed(value: Double, decimals: Int = 2): String =
+        "%+,.${decimals}f".format(value).let { text -> if (text.none { it in '1'..'9' }) text.drop(1) else text }
 }

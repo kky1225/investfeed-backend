@@ -14,6 +14,8 @@ enum class MarketIndexType(
 
     GOLD_INTERNATIONAL(displayName = "국제 금"),
     WTI(displayName = "WTI"),
+    SILVER(displayName = "은"),
+    COPPER(displayName = "구리"),
 
     US_TREASURY_2Y(displayName = "미국 국채 2년"),
     US_TREASURY_5Y(displayName = "미국 국채 5년"),
