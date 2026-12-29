@@ -189,9 +189,7 @@ class HoldingSyncScheduler(
         upbitApiKeys.forEach { apiKey ->
             try {
                 val accounts = cryptoHoldingClient.getAccounts(apiKey.appKey, apiKey.secretKey)
-                val currencies = accounts
-                    .filter { it.currency != "KRW" && it.unit_currency == "KRW" }
-                    .mapNotNull { it.currency }
+                val currencies = accounts.mapNotNull { it.currency }.filter { it != "KRW" }
 
                 memberHoldingSyncService.syncCoins(
                     memberId = apiKey.member.id,

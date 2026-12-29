@@ -308,9 +308,11 @@ object BriefingTemplateRenderer {
             if (ok.isEmpty()) return@mapIndexedNotNull if (ps.any { it.fact.failed }) failedSection(id, broker, personal = true) else null
             val evalKrw = ok.mapNotNull { toKrw(it.fact.eval, it) }.sum()
             val profitKrw = ok.flatMap { pt -> pt.fact.items.mapNotNull { h -> h.evalProfit?.let { toKrw(it, pt) } } }.takeIf { it.isNotEmpty() }?.sum()
+            // BTC·USDT 로 산 코인은 평가금액만 있고 손익이 없다. 손익이 있는 종목의 원금으로만 나눈다
+            val purKrw = ok.flatMap { pt -> pt.fact.items.mapNotNull { h -> h.evalProfit?.let { p -> h.eval?.let { e -> toKrw(e - p, pt) } } } }.sum()
             val dayKrw = ok.mapNotNull { pt -> pt.fact.dayChange?.let { toKrw(it, pt) } }.takeIf { it.isNotEmpty() }?.sum()
             val stats = listOfNotNull(
-                withRate(profitKrw, profitKrw?.let { pr -> (evalKrw - pr).takeIf { it > 0 }?.let { pr / it * 100 } })?.let { AccountStat("총 수익", it) },
+                withRate(profitKrw, profitKrw?.takeIf { purKrw > 0 }?.let { it / purKrw * 100 })?.let { AccountStat("총 수익", it) },
                 withRate(dayKrw, dayKrw?.let { d -> (evalKrw - d).takeIf { it > 0 }?.let { d / it * 100 } })?.let { AccountStat("일간 수익", it) },
                 realizedBy[broker]?.let { AccountStat("실현 (이달)", coloredWon(it)) },
             )

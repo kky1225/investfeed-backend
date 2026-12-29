@@ -1,6 +1,8 @@
 package com.example.investfeed.domain.holding.service
 
 import com.example.investfeed.common.util.toPriceText
+import com.example.investfeed.domain.crypto.service.CoinQuote
+import com.example.investfeed.domain.crypto.service.CoinQuoteService
 import com.example.investfeed.domain.holding.dto.req.HoldingReorderReq
 import com.example.investfeed.domain.holding.dto.req.ManualHoldingCreateReq
 import com.example.investfeed.domain.holding.dto.req.ManualHoldingUpdateReq
@@ -11,8 +13,6 @@ import com.example.investfeed.domain.holding.entity.MemberHolding
 import com.example.investfeed.domain.holding.repository.MemberBrokerRepository
 import com.example.investfeed.domain.holding.repository.MemberHoldingRepository
 import com.example.investfeed.domain.security.CustomUserDetails
-import com.example.investfeed.upbit.ticker.client.TickerClient
-import com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -22,7 +22,8 @@ import java.time.LocalDateTime
 class CryptoManualHoldingService(
     private val memberHoldingRepository: MemberHoldingRepository,
     private val memberBrokerRepository: MemberBrokerRepository,
-    private val tickerClient: TickerClient,
+    private val coinQuoteService: CoinQuoteService,
+    private val cryptoHoldingSettingService: CryptoHoldingSettingService,
 ) {
     fun listCryptoManualHoldings(brokerId: Long): ManualHoldingListRes {
         val memberId = getMemberId()
@@ -34,16 +35,18 @@ class CryptoManualHoldingService(
         }
 
         val holdings = memberHoldingRepository.findByMemberIdAndBrokerIdOrderByDisplayOrderAsc(memberId, memberBroker.broker.id)
+        val estimateEnabled = cryptoHoldingSettingService.isEstimateEnabled(memberId)
 
         if (holdings.isEmpty()) {
-            return ManualHoldingListRes(balance = memberBroker.balance, holdings = emptyList())
+            return ManualHoldingListRes(balance = memberBroker.balance, holdings = emptyList(), estimateEnabled = estimateEnabled)
         }
 
-        val tickers = tickerClient.getKrwTickers()
+        val quotes = coinQuoteService.getQuotes(holdings.map { it.stkCd }, estimateEnabled)
 
         return ManualHoldingListRes(
             balance = memberBroker.balance,
-            holdings = holdings.map { toItem(it, tickers[it.stkCd]) }
+            holdings = holdings.map { toItem(it, quotes[it.stkCd]) },
+            estimateEnabled = estimateEnabled
         )
     }
 
@@ -73,7 +76,7 @@ class CryptoManualHoldingService(
             )
         )
 
-        return toItem(holding, tickerClient.getKrwTickers()[holding.stkCd])
+        return toItem(holding, getQuote(memberId, holding.stkCd))
     }
 
     @Transactional
@@ -87,7 +90,7 @@ class CryptoManualHoldingService(
         holding.purAmt = req.purAmt
         holding.updatedAt = LocalDateTime.now()
 
-        return toItem(holding, tickerClient.getKrwTickers()[holding.stkCd])
+        return toItem(holding, getQuote(memberId, holding.stkCd))
     }
 
     @Transactional
@@ -118,17 +121,22 @@ class CryptoManualHoldingService(
         return memberBroker.balance
     }
 
-    private fun toItem(holding: MemberHolding, ticker: UpbitTickerRes?) = ManualHoldingItem(
+    private fun getQuote(memberId: Long, stkCd: String): CoinQuote? =
+        coinQuoteService.getQuotes(listOf(stkCd), cryptoHoldingSettingService.isEstimateEnabled(memberId))[stkCd]
+
+    private fun toItem(holding: MemberHolding, quote: CoinQuote?) = ManualHoldingItem(
         id = holding.id,
         stkCd = holding.stkCd,
         stkNm = holding.stkNm,
         purPrice = holding.purPrice ?: 0,
         quantity = holding.quantity ?: 0,
         purAmt = holding.purAmt ?: 0,
-        curPrc = ticker?.trade_price?.toPriceText() ?: "0",
-        fluRt = ticker?.signed_change_rate?.let { String.format("%.2f", it * 100) } ?: "0",
-        basePric = ticker?.prev_closing_price?.toPriceText() ?: "0",
-        noQuote = ticker?.trade_price == null,
+        curPrc = quote?.price?.toPriceText() ?: "0",
+        fluRt = quote?.changeRate?.let { String.format("%.2f", it * 100) } ?: "0",
+        basePric = quote?.prevClose?.toPriceText() ?: "0",
+        noQuote = quote == null,
+        estimated = quote?.estimated ?: false,
+        tradedAt = quote?.tradedAt,
     )
 
     private fun getMemberId(): Long {

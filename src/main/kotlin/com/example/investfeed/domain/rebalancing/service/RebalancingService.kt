@@ -109,7 +109,8 @@ class RebalancingService(
                         curPrc = curPrc,
                         evltAmt = holding.evltAmt,
                         sellQuantity = sellQuantity,
-                        sellAmount = excessAmount
+                        sellAmount = excessAmount,
+                        estimated = holding.estimated
                     )
                 )
             }

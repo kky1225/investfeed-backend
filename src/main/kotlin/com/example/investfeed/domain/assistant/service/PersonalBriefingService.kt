@@ -193,16 +193,22 @@ class PersonalBriefingService(
                     val items = res.holdingList.map { h ->
                         val qty = TemplateFormat.parse(h.rmndQty) ?: 0.0
                         val name = h.stkNm.ifBlank { h.stkCd.removePrefix("KRW-") }
-                        // 원화 시세가 없는 코인은 일봉도 없어 조회하면 오류만 남는다
-                        val day = if (h.noQuote) null else runCatching { marketFactSheetService.coinDay(h.stkCd, name, dayDate) }.getOrNull()
+                        // 원화 마켓에 없는 코인은 일봉도 없어 조회하면 오류만 남는다
+                        val day = if (h.noQuote || h.estimated) null else runCatching { marketFactSheetService.coinDay(h.stkCd, name, dayDate) }.getOrNull()
                         val eval = day?.let { it.close * qty }
                         val dayChange = day?.prevClose?.let { pc -> (day.close - pc) * qty }
-                        HoldingFact(code = h.stkCd, name = name, link = "/crypto/detail/${h.stkCd}", dayRate = day?.changeRate, dayChange = dayChange, totalRate = TemplateFormat.parse(h.prftRt), eval = eval,
+                        // 브리핑에는 추산·매입 화폐 표시가 없어, 그런 코인의 수익률은 싣지 않는다
+                        val totalRate = if (h.estimated || h.purCurrency != null) null else TemplateFormat.parse(h.prftRt)
+                        HoldingFact(code = h.stkCd, name = name, link = "/crypto/detail/${h.stkCd}", dayRate = day?.changeRate, dayChange = dayChange, totalRate = totalRate, eval = eval,
                             curPrc = day?.close, evalProfit = eval?.let { e -> TemplateFormat.parse(h.purAmt)?.let { e - it } }, qty = qty, purPrice = TemplateFormat.parse(h.purPric))
                     }
                     val eval = items.sumOf { it.eval ?: 0.0 }
                     val dayChange = items.mapNotNull { it.dayChange }.takeIf { it.isNotEmpty() }?.sum()
-                    BrokerHoldingsFact(mb.broker.name, "KRW", eval, dayChange, dayChange?.let { c -> (eval - c).takeIf { it > 0 }?.let { c / it * 100 } }, TemplateFormat.parse(res.totPrftRt), items)
+                    // 추산 코인은 위 평가금액에 없고 BTC·USDT 로 산 코인은 원화 원금이 없어, 총 수익률에서 뺀다
+                    val rated = res.holdingList.filter { !it.noQuote && !it.estimated && it.purCurrency == null }
+                    val purAmt = rated.sumOf { TemplateFormat.parse(it.purAmt) ?: 0.0 }
+                    val totalRate = if (purAmt > 0) rated.sumOf { TemplateFormat.parse(it.evltvPrft) ?: 0.0 } / purAmt * 100 else null
+                    BrokerHoldingsFact(mb.broker.name, "KRW", eval, dayChange, dayChange?.let { c -> (eval - c).takeIf { it > 0 }?.let { c / it * 100 } }, totalRate, items)
                 }.onFailure { log.failure(it) { "코인 보유 조회 실패 member=${member.loginId} broker=${mb.broker.name}" } }
                     .getOrElse { BrokerHoldingsFact(mb.broker.name, "KRW", 0.0, null, null, null, emptyList(), failed = true) }
             }
@@ -214,7 +220,7 @@ class PersonalBriefingService(
             HoldingItem(id = h.id, stkCd = h.stkCd, stkNm = h.stkNm, curPrc = h.curPrc, purPric = h.purPrice.toString(), purAmt = h.purAmt.toString(),
                 evltAmt = eval.toString(), evltvPrft = if (h.noQuote) "0" else (eval - h.purAmt).toString(),
                 prftRt = if (h.noQuote) "-" else if (h.purAmt > 0) String.format("%.2f", (eval - h.purAmt).toDouble() / h.purAmt * 100) else "0",
-                rmndQty = h.quantity.toString(), possRt = "0", predClosePric = h.basePric, noQuote = h.noQuote)
+                rmndQty = h.quantity.toString(), possRt = "0", predClosePric = h.basePric, noQuote = h.noQuote, estimated = h.estimated)
         }
         return HoldingListRes(totPurAmt = "0", totEvltAmt = items.sumOf { it.evltAmt.toLongOrNull() ?: 0L }.toString(), totEvltPl = "0", totPrftRt = "0", balance = res.balance.toString(), holdingList = items)
     }

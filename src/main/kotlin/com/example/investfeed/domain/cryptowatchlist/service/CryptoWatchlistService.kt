@@ -1,5 +1,6 @@
 package com.example.investfeed.domain.cryptowatchlist.service
 
+import com.example.investfeed.domain.crypto.service.CoinQuoteService
 import com.example.investfeed.domain.cryptowatchlist.dto.req.*
 import com.example.investfeed.domain.cryptowatchlist.dto.res.CryptoWatchlistGroupRes
 import com.example.investfeed.domain.cryptowatchlist.dto.res.CryptoWatchlistItemRes
@@ -7,7 +8,6 @@ import com.example.investfeed.domain.cryptowatchlist.entity.CryptoWatchlistGroup
 import com.example.investfeed.domain.cryptowatchlist.entity.CryptoWatchlistItem
 import com.example.investfeed.domain.cryptowatchlist.repository.CryptoWatchlistGroupRepository
 import com.example.investfeed.domain.cryptowatchlist.repository.CryptoWatchlistItemRepository
-import com.example.investfeed.upbit.ticker.client.TickerClient
 import com.example.investfeed.upbit.websocket.client.CryptoStreamClient
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -17,7 +17,7 @@ import org.springframework.transaction.annotation.Transactional
 class CryptoWatchlistService(
     private val groupRepository: CryptoWatchlistGroupRepository,
     private val itemRepository: CryptoWatchlistItemRepository,
-    private val tickerClient: TickerClient,
+    private val coinQuoteService: CoinQuoteService,
     private val cryptoStreamClient: CryptoStreamClient,
 ) {
 
@@ -74,12 +74,15 @@ class CryptoWatchlistService(
 
         if (items.isEmpty()) return items
 
-        val tickers = tickerClient.getKrwTickers()
+        // 합계가 없는 화면이라 추산 금액 포함 설정과 상관없이 추산 가격을 보여 준다
+        val quotes = coinQuoteService.getQuotes(items.map { it.market }, estimate = true)
         items.forEach { item ->
-            val ticker = tickers[item.market]
-            item.tradePrice = ticker?.trade_price
-            item.signedChangeRate = ticker?.signed_change_rate
-            item.change = ticker?.change
+            val quote = quotes[item.market] ?: return@forEach
+            item.tradePrice = quote.price
+            item.signedChangeRate = quote.changeRate
+            item.change = quote.change
+            item.estimated = quote.estimated
+            item.tradedAt = quote.tradedAt
         }
 
         return items

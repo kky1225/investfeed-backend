@@ -8,7 +8,8 @@ data class HoldingListRes(
     val balance: String = "0", // 계좌 잔액(예수금)
     val balanceUsd: String? = null,
     val balanceUsdKrw: String? = null,
-    val holdingList: List<HoldingItem>
+    val holdingList: List<HoldingItem>,
+    val estimateEnabled: Boolean? = null, // 추산 금액 포함 설정. 코인 보유만 값 존재
 )
 
 data class HoldingItem(
@@ -34,4 +35,7 @@ data class HoldingItem(
     val sessionLabel: String? = null, // 미국 데이·프리·애프터마켓 (토스 연동 회원만)
     val regularClose: Double? = null, // 장구분 등락률 기준 정규장 종가 (USD)
     val noQuote: Boolean = false, // 원화 시세가 없는 코인. 가격 칸은 "-" 로 보여 주고 합계에서 뺀다
+    val estimated: Boolean = false, // 원화 마켓에 없어 BTC·USDT 마켓 가격으로 추산한 코인
+    val tradedAt: Long? = null, // 마지막 거래 시각(epoch ms). 추산한 코인만 값 존재
+    val purCurrency: String? = null, // 원화가 아닌 돈으로 산 코인의 매입 화폐(BTC·USDT). 매입가·매입금액·평가손익은 "-", 수익률은 이 화폐 기준
 )

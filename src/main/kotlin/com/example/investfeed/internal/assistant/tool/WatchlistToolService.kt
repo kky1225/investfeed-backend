@@ -101,8 +101,9 @@ class WatchlistToolService(
             WatchlistKind.CRYPTO -> WatchlistCard(
                 g.groupId, g.kind, g.name, "/crypto/watchlist/list/${g.groupId}",
                 cryptoWatchlistService.getItems(memberId, g.groupId).map { r ->
+                    // 카드에 추산 표시가 없어 추산 가격은 시세 없음으로 둔다
                     WatchItem(r.market, r.koreanName, StockMarket.CRYPTO, null, "/crypto/detail/${r.market}", "KRW",
-                        r.tradePrice, r.signedChangeRate?.let { it * 100 })
+                        r.tradePrice.takeUnless { r.estimated }, r.signedChangeRate?.takeUnless { r.estimated }?.let { it * 100 })
                 },
             )
         }

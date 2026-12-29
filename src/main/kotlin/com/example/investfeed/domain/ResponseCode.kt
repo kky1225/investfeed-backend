@@ -162,6 +162,7 @@ enum class ResponseCode(
     CRYPTO_MANUAL_HOLDING_CREATE(message = "수동 보유코인 등록에 성공하셨습니다."),
     CRYPTO_MANUAL_HOLDING_UPDATE(message = "수동 보유코인 수정에 성공하셨습니다."),
     CRYPTO_MANUAL_HOLDING_DELETE(message = "수동 보유코인 삭제에 성공하셨습니다."),
+    CRYPTO_HOLDING_SETTING_SAVE(message = "코인 보유 설정 저장에 성공하셨습니다."),
     CRYPTO_HOLDING_REORDER(message = "보유코인 순서 변경에 성공하셨습니다."),
     CRYPTO_MEMBER_BROKER_BALANCE_UPDATE(message = "거래소 잔액 수정에 성공하셨습니다."),
 

@@ -153,11 +153,13 @@ class AssetDashboardService(
         val cryptoHoldings = mutableListOf<UnifiedHoldingItem>()
         var cryptoEvltAmt = 0L
         var cryptoPurAmt = 0L
+        var cryptoEvltPl = 0L // BTC·USDT 로 산 코인은 평가금액에만 있고 원금·손익에는 없어, 평가금액 - 원금으로 구하지 않는다
         var cryptoCash = 0L
 
         for (broker in cryptoBrokers) {
             var bEvltAmt = 0L
             var bPurAmt = 0L
+            var bEvltPl = 0L
             var bCash = 0L
             var bHoldingCount = 0
             val bHoldings = mutableListOf<BrokerHoldingItem>()
@@ -166,6 +168,7 @@ class AssetDashboardService(
                 val res = cryptoHoldingService.listCryptoHoldings()
                 bEvltAmt = res.totEvltAmt.toDoubleOrNull()?.toLong() ?: 0
                 bPurAmt = res.totPurAmt.toDoubleOrNull()?.toLong() ?: 0
+                bEvltPl = res.totEvltPl.toLongOrNull() ?: 0
                 bCash = res.balance.toDoubleOrNull()?.toLong() ?: 0
                 bHoldingCount = res.holdingList.size
                 cryptoEvltAmt += bEvltAmt
@@ -178,6 +181,8 @@ class AssetDashboardService(
                         purAmt = item.purAmt.toLongOrNull() ?: 0,
                         quantity = item.rmndQty.toDoubleOrNull() ?: 0.0,
                         noQuote = item.noQuote,
+                        estimated = item.estimated,
+                        purCurrency = item.purCurrency,
                     ))
                     UnifiedHoldingItem(
                         stkCd = item.stkCd,
@@ -190,6 +195,9 @@ class AssetDashboardService(
                         possRt = "0",
                         brokerName = broker.broker.name,
                         noQuote = item.noQuote,
+                        estimated = item.estimated,
+                        tradedAt = item.tradedAt,
+                        purCurrency = item.purCurrency,
                     )
                 })
             } else {
@@ -205,6 +213,7 @@ class AssetDashboardService(
                     if (!item.noQuote) {
                         bEvltAmt += evltAmt
                         bPurAmt += item.purAmt
+                        bEvltPl += evltPl
                         cryptoEvltAmt += evltAmt
                         cryptoPurAmt += item.purAmt
                     }
@@ -214,6 +223,7 @@ class AssetDashboardService(
                         purAmt = item.purAmt,
                         quantity = item.quantity.toDouble(),
                         noQuote = item.noQuote,
+                        estimated = item.estimated,
                     ))
                     cryptoHoldings.add(UnifiedHoldingItem(
                         stkCd = item.stkCd,
@@ -226,11 +236,13 @@ class AssetDashboardService(
                         possRt = "0",
                         brokerName = broker.broker.name,
                         noQuote = item.noQuote,
+                        estimated = item.estimated,
+                        tradedAt = item.tradedAt,
                     ))
                 }
             }
 
-            val bEvltPl = bEvltAmt - bPurAmt
+            cryptoEvltPl += bEvltPl
             brokerSummaries.add(BrokerSummaryItem(
                 brokerName = broker.broker.name,
                 market = broker.broker.market.name,
@@ -253,7 +265,8 @@ class AssetDashboardService(
         val totalPurAmt = stockPurAmt + cryptoPurAmt
         val totalCash = stockCash + cryptoCash
         val usdCashLabel = if (stockHasUsd) String.format("%.2f", stockCashUsd) else null
-        val totalEvltPl = totalEvltAmt - totalPurAmt
+        val stockEvltPl = stockEvltAmt - stockPurAmt
+        val totalEvltPl = stockEvltPl + cryptoEvltPl
         val totalPrftRt = if (totalPurAmt > 0) String.format("%.2f", totalEvltPl.toDouble() / totalPurAmt * 100) else "0"
         val totalAsset = totalEvltAmt + totalCash
 
@@ -261,9 +274,6 @@ class AssetDashboardService(
         val cryptoTotal = cryptoEvltAmt + cryptoCash
         val stockRatio = if (totalAsset > 0) String.format("%.1f", stockTotal.toDouble() / totalAsset * 100) else "0"
         val cryptoRatio = if (totalAsset > 0) String.format("%.1f", cryptoTotal.toDouble() / totalAsset * 100) else "0"
-
-        val stockEvltPl = stockEvltAmt - stockPurAmt
-        val cryptoEvltPl = cryptoEvltAmt - cryptoPurAmt
 
         return AssetDashboardRes(
             totalAsset = totalAsset,
