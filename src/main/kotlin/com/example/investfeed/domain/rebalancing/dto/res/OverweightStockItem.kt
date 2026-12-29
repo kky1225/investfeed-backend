@@ -6,7 +6,7 @@ data class OverweightStockItem(
     val brokerName: String,
     val currentRatio: Double,
     val maxRatio: Int,
-    val curPrc: Long,
+    val curPrc: Double,
     val evltAmt: Long,
     val sellQuantity: Long,
     val sellAmount: Long

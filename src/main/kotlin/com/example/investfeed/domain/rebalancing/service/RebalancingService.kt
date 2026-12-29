@@ -95,8 +95,9 @@ class RebalancingService(
             val holdingRatio = holding.evltAmt.toDouble() / totalAsset * 100
             if (holdingRatio > setting.maxStockRatio) {
                 val excessAmount = ((holdingRatio - setting.maxStockRatio) / 100 * totalAsset).toLong()
-                val curPrc = holding.curPrc.replace(",", "").replace("+", "").replace("-", "").toLongOrNull() ?: 0
-                val sellQuantity = if (curPrc > 0) excessAmount / curPrc else 0
+                // 저가 코인은 현재가에 소수가 있다
+                val curPrc = holding.curPrc.replace(",", "").replace("+", "").replace("-", "").toDoubleOrNull() ?: 0.0
+                val sellQuantity = if (curPrc > 0) (excessAmount / curPrc).toLong() else 0
 
                 overweightStocks.add(
                     OverweightStockItem(

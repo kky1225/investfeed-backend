@@ -28,6 +28,7 @@ import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import java.time.LocalDate
 import kotlin.math.abs
+import kotlin.math.roundToLong
 
 @Service
 class PersonalBriefingService(
@@ -209,8 +210,7 @@ class PersonalBriefingService(
     private fun cryptoManualToHoldingList(mb: MemberBroker): HoldingListRes {
         val res = cryptoManualHoldingService.listCryptoManualHoldings(mb.id)
         val items = res.holdings.map { h ->
-            val cur = h.curPrc.toLongOrNull() ?: 0L
-            val eval = cur * h.quantity
+            val eval = ((h.curPrc.toDoubleOrNull() ?: 0.0) * h.quantity).roundToLong()
             HoldingItem(id = h.id, stkCd = h.stkCd, stkNm = h.stkNm, curPrc = h.curPrc, purPric = h.purPrice.toString(), purAmt = h.purAmt.toString(),
                 evltAmt = eval.toString(), evltvPrft = if (h.noQuote) "0" else (eval - h.purAmt).toString(),
                 prftRt = if (h.noQuote) "-" else if (h.purAmt > 0) String.format("%.2f", (eval - h.purAmt).toDouble() / h.purAmt * 100) else "0",

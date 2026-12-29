@@ -10,6 +10,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import org.springframework.stereotype.Service
+import kotlin.math.roundToLong
 
 @Service
 class AssetDashboardService(
@@ -197,7 +198,7 @@ class AssetDashboardService(
                 cryptoCash += bCash
                 bHoldingCount = res.holdings.size
                 for (item in res.holdings) {
-                    val evltAmt = (item.curPrc.toLongOrNull() ?: 0) * item.quantity
+                    val evltAmt = ((item.curPrc.toDoubleOrNull() ?: 0.0) * item.quantity).roundToLong()
                     val evltPl = if (item.noQuote) 0L else evltAmt - item.purAmt
                     val prftRt = if (item.purAmt > 0) evltPl.toDouble() / item.purAmt * 100 else 0.0
                     // 시세 없는 코인은 원금도 합계에서 뺀다 (연동 보유와 같은 기준)

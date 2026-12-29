@@ -1,5 +1,6 @@
 package com.example.investfeed.domain.holding.service
 
+import com.example.investfeed.common.util.toPriceText
 import com.example.investfeed.domain.auth.repository.MemberApiKeyRepository
 import com.example.investfeed.domain.holding.dto.req.HoldingReorderReq
 import com.example.investfeed.domain.holding.dto.req.HoldingStreamReq
@@ -91,15 +92,16 @@ class CryptoHoldingService(
             HoldingItem(
                 stkCd = market,
                 stkNm = currency, // 저장된 이름으로 아래에서 바꾼다
-                curPrc = curPrice.toLong().toString(),
-                purPric = avgBuyPrice.toLong().toString(),
+                curPrc = curPrice.toPriceText(),
+                // 평균 단가는 나눗셈 값이라 소수가 길다. 100원 이상은 원 단위로 적는다
+                purPric = if (avgBuyPrice >= 100) avgBuyPrice.toLong().toString() else avgBuyPrice.toPriceText(),
                 purAmt = purAmt.toLong().toString(),
                 evltAmt = evltAmt.toLong().toString(),
                 evltvPrft = evltPl.toLong().toString(),
                 prftRt = if (noQuote) "-" else String.format("%.2f", prftRt),
                 rmndQty = String.format("%.8f", totalQty),
                 possRt = "0",
-                predClosePric = prevClosePrice.toLong().toString(),
+                predClosePric = prevClosePrice.toPriceText(),
                 noQuote = noQuote,
             )
         }

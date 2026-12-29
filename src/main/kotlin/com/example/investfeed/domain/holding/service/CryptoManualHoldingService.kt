@@ -1,5 +1,6 @@
 package com.example.investfeed.domain.holding.service
 
+import com.example.investfeed.common.util.toPriceText
 import com.example.investfeed.domain.holding.dto.req.HoldingReorderReq
 import com.example.investfeed.domain.holding.dto.req.ManualHoldingCreateReq
 import com.example.investfeed.domain.holding.dto.req.ManualHoldingUpdateReq
@@ -124,9 +125,9 @@ class CryptoManualHoldingService(
         purPrice = holding.purPrice ?: 0,
         quantity = holding.quantity ?: 0,
         purAmt = holding.purAmt ?: 0,
-        curPrc = ticker?.trade_price?.toLong()?.toString() ?: "0",
+        curPrc = ticker?.trade_price?.toPriceText() ?: "0",
         fluRt = ticker?.signed_change_rate?.let { String.format("%.2f", it * 100) } ?: "0",
-        basePric = ticker?.prev_closing_price?.toLong()?.toString() ?: "0",
+        basePric = ticker?.prev_closing_price?.toPriceText() ?: "0",
         noQuote = ticker?.trade_price == null,
     )
 
