@@ -13,13 +13,17 @@ import com.example.investfeed.domain.assistant.service.TemplateFormat.num
 import com.example.investfeed.domain.assistant.service.TemplateFormat.usd
 import com.example.investfeed.domain.assistant.service.TemplateFormat.won
 import com.example.investfeed.global.holiday.KrSession
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
 object BriefingTemplateRenderer {
     private const val MAX_ROWS = 15
     private val HHMM: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm")
+    private val TRADED_AT: DateTimeFormatter = DateTimeFormatter.ofPattern("yy/MM/dd HH:mm")
+    private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
 
     data class Rendered(val summary: String, val sections: List<Section>, val notice: Notice? = null)
 
@@ -289,7 +293,7 @@ object BriefingTemplateRenderer {
      * 비서 "내 계좌" 카드용 — 계좌(증권사)마다 섹션 1개 (2026-10-01).
      * 모양은 브리핑 계좌 섹션과 같다: 총 평가금액(원화 환산) + 총 수익·일간 수익·실현(이달) 칸, 그 아래 국내·해외·코인 카드와 같은 종목 표
      */
-    fun accountSectionsByBroker(p: PersonalFactSheet): List<Section> {
+    fun accountSectionsByBroker(p: PersonalFactSheet, allCoins: List<BrokerHoldingsFact>): List<Section> {
         data class Part(val label: String, val fact: BrokerHoldingsFact, val krw: Boolean, val nameHeader: String)
         val fx = p.usdKrw
         val realizedBy = p.realized?.byBroker?.toMap().orEmpty()
@@ -324,7 +328,12 @@ object BriefingTemplateRenderer {
                     table = stockTable(pt.fact, pt.krw, pt.nameHeader),
                 )
             }
-            okSection(id, broker, "", personal = true, account = AccountBlock(total = won(Math.round(evalKrw)), stats = stats, brokers = cards))
+            // 조건으로 종목을 거르면 총액은 전체 기준, 총 수익은 거른 종목 기준이다. 안내의 개수도 각각 맞춘다
+            val shownCoins = ok.filter { it.label == "코인" }.flatMap { it.fact.items }
+            val coins = if (shownCoins.isEmpty()) emptyList() else allCoins.filter { it.brokerName == broker }.flatMap { it.items }
+            okSection(id, broker, "", personal = true, account = AccountBlock(
+                total = won(Math.round(evalKrw)), stats = stats, brokers = cards, note = coinQuoteNote(coins, shownCoins),
+            ))
         }
     }
 
@@ -370,6 +379,7 @@ object BriefingTemplateRenderer {
         val block = accountBlock(
             brokers = exchanges.filter { it.failed || it.items.isNotEmpty() }, krw = true,
             total = won(Math.round(eval)), dayChange = dayChange, dayRate = dayRate, nameHeader = "코인명",
+            totalRate = ok.flatMap { it.items }.profitRate(), note = coinQuoteNote(ok.flatMap { it.items }),
         )
         return okSection("K1A", "내 코인", "", personal = true, account = block)
     }
@@ -380,6 +390,7 @@ object BriefingTemplateRenderer {
         dayChange: Double?, dayRate: Double?,
         realizedTotal: Long? = null, realizedOf: (String) -> Long? = { null },
         nameHeader: String = "종목명",
+        totalRate: Double? = weightedTotalRate(brokers.filter { !it.failed }), note: String? = null,
     ): AccountBlock {
         val ok = brokers.filter { !it.failed }
         fun signed(v: Double) = if (krw) coloredWon(Math.round(v)) else coloredUsd(v)
@@ -391,7 +402,7 @@ object BriefingTemplateRenderer {
         fun profitOf(bs: List<BrokerHoldingsFact>) = bs.flatMap { it.items }.mapNotNull { it.evalProfit }.takeIf { it.isNotEmpty() }?.sum()
 
         val stats = listOfNotNull(
-            withRate(profitOf(ok), weightedTotalRate(ok))?.let { AccountStat("총 수익", it) },
+            withRate(profitOf(ok), totalRate)?.let { AccountStat("총 수익", it) },
             withRate(dayChange, dayRate)?.let { AccountStat("일간 수익", it) },
             realizedTotal?.let { AccountStat("실현 (이달)", coloredWon(it)) },
         )
@@ -409,16 +420,32 @@ object BriefingTemplateRenderer {
                 table = stockTable(b, krw, nameHeader),
             )
         }
-        return AccountBlock(total = total, stats = stats, brokers = cards)
+        return AccountBlock(total = total, stats = stats, brokers = cards, note = note)
+    }
+
+    /** 총액 아래 안내. 코인 보유 화면과 같은 문구다. 없으면 null. profitItems 는 총 수익을 계산한 코인 */
+    private fun coinQuoteNote(items: List<HoldingFact>, profitItems: List<HoldingFact> = items): String? {
+        val estimated = items.count { it.estimated && it.eval != null }
+        val noQuote = items.count { it.noQuote }
+        val noProfit = profitItems.count { it.purCurrency != null && it.eval != null }
+        return listOfNotNull(
+            "추산 ${estimated}개 포함".takeIf { estimated > 0 },
+            "시세 없는 코인 ${noQuote}개 제외".takeIf { noQuote > 0 },
+            "BTC·USDT로 산 코인 ${noProfit}개는 총 수익에서 제외".takeIf { noProfit > 0 },
+        ).joinToString(" · ").ifEmpty { null }
     }
 
     private fun stockTable(b: BrokerHoldingsFact, krw: Boolean, nameHeader: String): String {
         fun money(v: Double?) = v?.let { if (krw) num(Math.round(it)) else usd(it) } ?: "-"
+        fun price(v: Double?) = v?.let { if (krw) TemplateFormat.krwPrice(it) else usd(it) } ?: "-"
+        fun tradedNote(at: Long?) = at?.let { " · ${Instant.ofEpochMilli(it).atZone(SEOUL).format(TRADED_AT)} 거래" } ?: ""
         fun profit(v: Double?) = v?.let { TemplateFormat.colored(TemplateFormat.sign(it) + (if (krw) num(abs(Math.round(it))) else usd(it)), it) } ?: "-"   // 표 폭 때문에 단위 없이
         fun rate(v: Double?) = v?.let { coloredRate(it) } ?: "-"
         val rows = b.items.take(MAX_ROWS).map { h ->
-            val name = h.link?.let { "[${h.name}]($it)" } ?: h.name
-            "| $name | ${rate(h.totalRate)} | ${money(h.curPrc)} | ${money(h.eval)} | ${profit(h.evalProfit)} | ${rate(h.dayRate)} |"
+            val name = (h.link?.let { "[${h.name}]($it)" } ?: h.name) + (if (h.estimated) " _추산${tradedNote(h.tradedAt)}_" else "")
+            // BTC·USDT 로 산 코인의 수익률은 원화가 아니라 그 화폐로 따진 값이다
+            val totalRate = rate(h.totalRate) + (h.purCurrency?.takeIf { h.totalRate != null }?.let { " _$it 기준_" } ?: "")
+            "| $name | $totalRate | ${price(h.curPrc)} | ${money(h.eval)} | ${profit(h.evalProfit)} | ${rate(h.dayRate)} |"
         }
         val more = if (b.items.size > MAX_ROWS) listOf("| 외 ${b.items.size - MAX_ROWS}종목 | | | | | |") else emptyList()
         return (listOf("| $nameHeader | 수익률 | 현재가 | 평가금액 | 평가손익 | 일간 |", "|:---|---:|---:|---:|---:|---:|") + rows + more).joinToString("\n")

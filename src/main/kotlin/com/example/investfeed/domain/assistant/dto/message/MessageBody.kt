@@ -56,6 +56,7 @@ data class AccountBlock(
     val total: String,
     val stats: List<AccountStat>,
     val brokers: List<AccountBroker>,
+    val note: String? = null, // 총액 아래 안내 (추산해서 넣은 코인·합계에서 뺀 코인의 개수)
 )
 
 data class AccountStat(val label: String, val value: String)

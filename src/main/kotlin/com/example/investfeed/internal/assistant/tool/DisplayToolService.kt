@@ -64,7 +64,7 @@ class DisplayToolService(
     }
 
     fun myPortfolio(member: Member, assetClass: AssetClass?, filter: HoldingFilter?): CardRef {
-        val sheet = personalBriefingService.buildAllHoldingsSheet(member, LocalDate.now())
+        val sheet = personalBriefingService.buildAllHoldingsSheet(member)
         val usdKrw = sheet.usdKrw
         val classes = listOfNotNull(
             sheet.krBrokers?.let { AssetClass.KR to it },
@@ -113,13 +113,14 @@ class DisplayToolService(
             usBrokers = shown.usBrokers.takeIf { assetClass == AssetClass.US }.orEmpty(),
             coinExchanges = shown.coinExchanges.takeIf { assetClass == AssetClass.CRYPTO }.orEmpty(),
         )
-        return BriefingTemplateRenderer.accountSectionsByBroker(scoped)
+        return BriefingTemplateRenderer.accountSectionsByBroker(scoped, allCoins = sheet.coinExchanges.orEmpty())
     }
 
     private fun row(c: AssetClass, b: BrokerHoldingsFact, h: HoldingFact) =
         HoldingRow(h.code, h.name, h.link, b.brokerName, b.currency, h.eval, h.dayRate, h.dayChange, h.totalRate, h.evalProfit)
 
-    data class HoldingCardBroker(val broker: String, val qty: Double?, val purPrice: Double?, val eval: Double?, val evalProfit: Double?, val totalRate: Double?)
+    data class HoldingCardBroker(val broker: String, val qty: Double?, val purPrice: Double?, val eval: Double?, val evalProfit: Double?, val totalRate: Double?,
+                                 val purCurrency: String? = null) // BTC·USDT 로 산 코인. totalRate 가 이 화폐 기준이다
     data class HoldingCard(
         val asOf: LocalDateTime, val code: String, val name: String, val market: StockMarket, val link: String, val currency: String,
         val curPrc: Double?, val dayRate: Double?, val dayChange: Double?, val brokers: List<HoldingCardBroker>,
@@ -128,7 +129,7 @@ class DisplayToolService(
 
     fun myHolding(member: Member, stockQuery: String): CardRef {
         val s = stockResolver.resolve(stockQuery, member.id)
-        val sheet = personalBriefingService.buildAllHoldingsSheet(member, LocalDate.now())
+        val sheet = personalBriefingService.buildAllHoldingsSheet(member)
         val brokers = when (s.market) { StockMarket.KR -> sheet.krBrokers; StockMarket.US -> sheet.usBrokers; StockMarket.CRYPTO -> sheet.coinExchanges } ?: emptyList()
         val hits = brokers.flatMap { b -> b.items.filter { it.code == s.code }.map { b to it } }
         if (hits.isEmpty()) throw ToolException("${s.name}은(는) 보유하고 있지 않습니다")
@@ -137,7 +138,7 @@ class DisplayToolService(
             asOf = LocalDateTime.now(), code = s.code, name = s.name, market = s.market, link = s.link,
             currency = if (s.market == StockMarket.US) "USD" else "KRW",
             curPrc = first.curPrc, dayRate = first.dayRate, dayChange = hits.mapNotNull { it.second.dayChange }.takeIf { it.isNotEmpty() }?.sum(),
-            brokers = hits.map { (b, h) -> HoldingCardBroker(b.brokerName, h.qty, h.purPrice, h.eval, h.evalProfit, h.totalRate) },
+            brokers = hits.map { (b, h) -> HoldingCardBroker(b.brokerName, h.qty, h.purPrice, h.eval, h.evalProfit, h.totalRate, h.purCurrency) },
             title = s.title,
         )
         return cardStore.put(member.id, KIND_HOLDING, card)

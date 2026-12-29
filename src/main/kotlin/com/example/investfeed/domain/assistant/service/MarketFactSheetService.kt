@@ -4,6 +4,7 @@ import com.example.investfeed.binance.client.BinanceFuturesClient
 import com.example.investfeed.common.util.failure
 import com.example.investfeed.domain.assistant.dto.factsheet.*
 import com.example.investfeed.domain.circuitbreaker.service.CircuitBreakerService
+import com.example.investfeed.domain.crypto.service.CoinQuoteService
 import com.example.investfeed.domain.crypto.service.CryptoService
 import com.example.investfeed.domain.index.dto.res.IndexInfo
 import com.example.investfeed.domain.index.repository.IndexInvestorDailyRepository
@@ -22,6 +23,7 @@ import com.example.investfeed.kiwoom.chart.dto.sect.req.SectChartDayListReq
 import com.example.investfeed.kiwoom.sect.client.SectClient
 import com.example.investfeed.kiwoom.sect.dto.req.KiwoomSectPriceNowReq
 import com.example.investfeed.upbit.candle.client.CandleClient
+import com.example.investfeed.upbit.market.client.MarketClient
 import kotlinx.coroutines.runBlocking
 import mu.KotlinLogging
 import org.springframework.stereotype.Service
@@ -40,6 +42,7 @@ class MarketFactSheetService(
     private val commodityQuoteService: CommodityQuoteService,
     private val binanceFuturesClient: BinanceFuturesClient,
     private val candleClient: CandleClient,
+    private val marketClient: MarketClient,
     private val cryptoService: CryptoService,
     private val usTreasuryService: UsTreasuryService,
     private val usMarketCalendarService: UsMarketCalendarService,
@@ -382,6 +385,29 @@ class MarketFactSheetService(
         return CoinDayFact(
             market = market, name = name, close = close, prevClose = candle.prev_closing_price,
             changeRate = candle.change_rate?.let { it * 100 }, tradeAmount = candle.candle_acc_trade_price,
+        )
+    }
+
+    /**
+     * 원화 마켓에 없는 코인(KRW-XXX)의 하루. BTC·USDT 마켓 일봉을 같은 날 그 화폐의 원화 종가로 바꾼 추산값이다.
+     * 그날 거래가 없으면 일봉이 없다. 이때는 마지막 거래가로 추산하고 등락은 비운다
+     */
+    fun estimatedCoinDay(market: String, name: String, tradeDate: LocalDate): CoinDayFact? {
+        val coin = market.substringAfter('-')
+        val markets = marketClient.getMarketAll().map { it.market }.toSet()
+        val key = tradeDate.toString() + "T09:00:00"
+        // 갓 상장돼 아직 거래가 없는 마켓은 건너뛴다
+        val (currency, candle) = CoinQuoteService.ESTIMATE_CURRENCIES.filter { "$it-$coin" in markets }.firstNotNullOfOrNull { currency ->
+            candleClient.getCandlesDays("$currency-$coin", count = 5)
+                .firstOrNull { c -> c.candle_date_time_kst?.let { it <= key } ?: false }?.let { currency to it }
+        } ?: return null
+        val rate = coinDay("KRW-$currency", currency, tradeDate) ?: return null
+        val close = candle.trade_price?.let { it * rate.close } ?: return null
+        val tradedThatDay = candle.candle_date_time_kst == key
+        val prevClose = if (tradedThatDay) candle.prev_closing_price?.let { p -> rate.prevClose?.let { p * it } }?.takeIf { it > 0 } else null
+        return CoinDayFact(
+            market = market, name = name, close = close, prevClose = prevClose,
+            changeRate = prevClose?.let { (close / it - 1) * 100 }, tradeAmount = null, tradedAt = candle.timestamp,
         )
     }
 

@@ -12,7 +12,18 @@ data class HoldingFact(
     val evalProfit: Double? = null,
     val qty: Double? = null,        // 보유 수량
     val purPrice: Double? = null,   // 평단
+    val noQuote: Boolean = false,   // 원화 시세가 없는 코인. 가격은 "-" 로 두고 합계에서 뺀다
+    val estimated: Boolean = false, // 원화 마켓에 없어 BTC·USDT 마켓 가격으로 추산한 코인
+    val tradedAt: Long? = null,     // 추산한 코인의 마지막 거래 시각(epoch ms)
+    val purCurrency: String? = null, // 원화가 아닌 돈으로 산 코인의 매입 화폐(BTC·USDT). totalRate 가 이 화폐 기준이다
 )
+
+/** 총 수익률(%). 손익을 아는 종목의 원금으로만 나눈다 (BTC·USDT 로 산 코인은 원화 원금을 알 수 없다) */
+fun List<HoldingFact>.profitRate(): Double? {
+    val rated = mapNotNull { h -> h.eval?.let { e -> h.evalProfit?.let { p -> e to p } } }
+    val purAmt = rated.sumOf { (eval, profit) -> eval - profit }
+    return if (purAmt > 0) rated.sumOf { (_, profit) -> profit } / purAmt * 100 else null
+}
 
 data class BrokerHoldingsFact(
     val brokerName: String,

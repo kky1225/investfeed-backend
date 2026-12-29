@@ -1,5 +1,6 @@
 package com.example.investfeed.domain.assistant.service
 
+import java.text.NumberFormat
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.util.Locale
@@ -17,6 +18,10 @@ object TemplateFormat {
     fun num(v: Long): String = String.format(Locale.KOREA, "%,d", v)
 
     fun sign(v: Double): String = if (v > 0) "+" else if (v < 0) "-" else ""
+
+    /** 원화 가격. 저가 코인이 0 으로 보이지 않게 코인 화면처럼 1원 미만은 소수 8자리, 그 밖은 3자리까지 적는다 */
+    fun krwPrice(v: Double): String =
+        NumberFormat.getNumberInstance(Locale.KOREA).apply { maximumFractionDigits = if (abs(v) < 1) 8 else 3 }.format(v)
 
     fun won(v: Long): String = "${num(v)}원"
 

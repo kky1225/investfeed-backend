@@ -35,7 +35,7 @@ class CoinQuoteService(
 ) {
     companion object {
         // 양쪽에 다 있으면 BTC 마켓을 쓴다
-        private val ESTIMATE_CURRENCIES = listOf("BTC", "USDT")
+        val ESTIMATE_CURRENCIES = listOf("BTC", "USDT")
         private val TRADE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
     }
 

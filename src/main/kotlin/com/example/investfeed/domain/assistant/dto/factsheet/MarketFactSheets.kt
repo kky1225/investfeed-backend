@@ -62,6 +62,7 @@ data class CoinDayFact(
     val prevClose: Double?,
     val changeRate: Double?,
     val tradeAmount: Double?,
+    val tradedAt: Long? = null,     // 마지막 거래 시각(epoch ms). 원화로 추산한 코인만 값 존재
 )
 
 data class KrHoldingsFactSheet(val tradeDate: LocalDate, val asOf: LocalDateTime) : MarketFactSheet

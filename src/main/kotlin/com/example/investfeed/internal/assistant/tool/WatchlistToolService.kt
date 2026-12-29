@@ -25,8 +25,9 @@ class WatchlistToolService(
     data class GroupListCard(val groups: List<GroupRow>, val notice: String? = null)
 
     data class WatchItem(
-        val code: String, val name: String, val market: StockMarket, val exchange: String?, val link: String, val currency: String,
+        val code: String, val name: String, val market: StockMarket, val exchange: String?, val link: String?, val currency: String,
         val price: Double?, val changeRate: Double?,
+        val estimated: Boolean = false, val tradedAt: Long? = null, // 원화로 추산한 코인과 그 코인의 마지막 거래 시각(epoch ms)
     )
     data class WatchlistCard(
         val groupId: Long, val kind: WatchlistKind, val groupName: String, val link: String,
@@ -101,9 +102,10 @@ class WatchlistToolService(
             WatchlistKind.CRYPTO -> WatchlistCard(
                 g.groupId, g.kind, g.name, "/crypto/watchlist/list/${g.groupId}",
                 cryptoWatchlistService.getItems(memberId, g.groupId).map { r ->
-                    // 카드에 추산 표시가 없어 추산 가격은 시세 없음으로 둔다
-                    WatchItem(r.market, r.koreanName, StockMarket.CRYPTO, null, "/crypto/detail/${r.market}", "KRW",
-                        r.tradePrice.takeUnless { r.estimated }, r.signedChangeRate?.takeUnless { r.estimated }?.let { it * 100 })
+                    // 상세 화면은 원화 마켓만 볼 수 있어, 원화 마켓에 없는 코인은 링크를 걸지 않는다
+                    val link = if (r.tradePrice == null || r.estimated) null else "/crypto/detail/${r.market}"
+                    WatchItem(r.market, r.koreanName, StockMarket.CRYPTO, null, link, "KRW",
+                        r.tradePrice, r.signedChangeRate?.let { it * 100 }, r.estimated, r.tradedAt)
                 },
             )
         }
