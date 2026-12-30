@@ -135,6 +135,7 @@ class CryptoManualHoldingService(
         fluRt = quote?.changeRate?.let { String.format("%.2f", it * 100) } ?: "0",
         basePric = quote?.prevClose?.toPriceText() ?: "0",
         noQuote = quote == null,
+        noMarket = quote == null && coinQuoteService.findMarket(holding.stkCd) == null,
         estimated = quote?.estimated ?: false,
         tradedAt = quote?.tradedAt,
     )

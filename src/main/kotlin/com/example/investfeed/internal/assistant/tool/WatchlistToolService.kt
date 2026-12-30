@@ -102,8 +102,8 @@ class WatchlistToolService(
             WatchlistKind.CRYPTO -> WatchlistCard(
                 g.groupId, g.kind, g.name, "/crypto/watchlist/list/${g.groupId}",
                 cryptoWatchlistService.getItems(memberId, g.groupId).map { r ->
-                    // 상세 화면은 원화 마켓만 볼 수 있어, 원화 마켓에 없는 코인은 링크를 걸지 않는다
-                    val link = if (r.tradePrice == null || r.estimated) null else "/crypto/detail/${r.market}"
+                    // 어느 마켓에도 없는 코인은 상세 화면을 열 수 없어 링크를 걸지 않는다
+                    val link = if (r.tradePrice == null) null else "/crypto/detail/${r.market}"
                     WatchItem(r.market, r.koreanName, StockMarket.CRYPTO, null, link, "KRW",
                         r.tradePrice, r.signedChangeRate?.let { it * 100 }, r.estimated, r.tradedAt)
                 },

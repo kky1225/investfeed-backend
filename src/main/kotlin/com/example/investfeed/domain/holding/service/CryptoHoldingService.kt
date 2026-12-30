@@ -114,6 +114,7 @@ class CryptoHoldingService(
                 possRt = "0",
                 predClosePric = (quote?.prevClose ?: 0.0).toPriceText(),
                 noQuote = noQuote,
+                noMarket = noQuote && coinQuoteService.findMarket(market) == null,
                 estimated = quote?.estimated ?: false,
                 tradedAt = quote?.tradedAt,
                 purCurrency = purCurrency,

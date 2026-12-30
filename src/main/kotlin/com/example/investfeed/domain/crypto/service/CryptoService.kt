@@ -1,15 +1,19 @@
 package com.example.investfeed.domain.crypto.service
 
+import com.example.investfeed.common.util.apiResponseError
 import com.example.investfeed.domain.crypto.dto.req.CryptoCandleReq
 import com.example.investfeed.domain.crypto.dto.req.CryptoChartType
 import com.example.investfeed.domain.crypto.dto.req.CryptoDetailReq
 import com.example.investfeed.domain.crypto.dto.res.*
+import com.example.investfeed.domain.monitoring.enum.ApiProvider
 import com.example.investfeed.feargreed.client.FearGreedClient
 import com.example.investfeed.upbit.candle.client.CandleClient
 import com.example.investfeed.upbit.config.CryptoType
+import com.example.investfeed.upbit.exception.UpbitApiException
 import com.example.investfeed.upbit.market.client.MarketClient
 import com.example.investfeed.upbit.ticker.client.TickerClient
 import com.example.investfeed.upbit.websocket.client.CryptoStreamClient
+import mu.KotlinLogging
 import org.springframework.stereotype.Service
 import java.time.Instant
 import java.time.ZoneId
@@ -22,7 +26,10 @@ class CryptoService(
     private val fearGreedClient: FearGreedClient,
     private val cryptoStreamClient: CryptoStreamClient,
     private val marketClient: MarketClient,
+    private val coinQuoteService: CoinQuoteService,
 ) {
+    private val log = KotlinLogging.logger {}
+
     fun streamCryptos(markets: List<String>) {
         cryptoStreamClient.cryptoListStream(markets)
     }
@@ -96,7 +103,25 @@ class CryptoService(
         return CryptoListRes(cryptoList = cryptoList, fearGreed = fearGreed)
     }
 
+    /**
+     * 코인 상세. 원화 마켓에 없는 코인은 BTC·USDT 마켓을 찾아 그 화폐 가격 그대로 준다 (응답의 market 이 실제로 조회한 마켓).
+     * 어느 마켓에도 없는 코인은 가격 없이 돌려준다.
+     */
     fun getCrypto(market: String, req: CryptoDetailReq): CryptoDetailRes {
+        if (CryptoType.entries.any { it.market == market }) return getMarketDetail(market, req)
+
+        val found = coinQuoteService.findMarket(market)
+            ?: return CryptoDetailRes(CryptoDetailInfo(market = market, koreanName = market.substringAfter('-')), emptyList())
+        return getMarketDetail(found.market, req)
+    }
+
+    /** 원화 마켓만 보여 주는 화면(멀티 화면)용 코인 상세 */
+    fun getKrwCrypto(market: String, req: CryptoDetailReq): CryptoDetailRes {
+        require(market.startsWith("KRW-")) { "Invalid market: $market" }
+        return getMarketDetail(market, req)
+    }
+
+    private fun getMarketDetail(market: String, req: CryptoDetailReq): CryptoDetailRes {
         val cryptoType = CryptoType.entries.find { it.market == market }
         val koreanName: String
         val englishName: String
@@ -105,13 +130,20 @@ class CryptoService(
             koreanName = cryptoType.koreanName
             englishName = cryptoType.englishName
         } else {
-            val marketInfo = marketClient.getKrwMarkets().find { it.market == market }
+            val marketInfo = marketClient.getMarketAll().find { it.market == market }
                 ?: throw IllegalArgumentException("Invalid market: ${market}")
             koreanName = marketInfo.korean_name
             englishName = marketInfo.english_name
         }
 
-        val ticker = tickerClient.getTickers(market).firstOrNull()
+        // BTC·USDT 마켓은 원화 추산에 쓸 그 화폐의 원화 가격도 함께 조회한다
+        val rateMarket = market.substringBefore('-').takeIf { it != "KRW" }?.let { "KRW-$it" }
+        val tickers = tickerClient.getTickers(listOfNotNull(market, rateMarket).joinToString(","))
+        // 가격 없이 돌려주면 화면이 어느 마켓에도 없는 코인으로 안내하므로 실패로 처리한다
+        val ticker = tickers.find { it.market == market && it.trade_price != null } ?: run {
+            log.apiResponseError(ApiProvider.UPBIT) { "api=getTickers, 시세 없음, market=$market" }
+            throw UpbitApiException()
+        }
 
         val chartList: List<CryptoChart> = when (req.chartType) {
             CryptoChartType.MINUTE_1,
@@ -211,21 +243,22 @@ class CryptoService(
             market = market,
             koreanName = koreanName,
             englishName = englishName,
-            tradePrice = ticker?.trade_price,
-            openingPrice = ticker?.opening_price,
-            highPrice = ticker?.high_price,
-            lowPrice = ticker?.low_price,
-            prevClosingPrice = ticker?.prev_closing_price,
-            change = ticker?.change,
-            signedChangeRate = ticker?.signed_change_rate,
-            signedChangePrice = ticker?.signed_change_price,
-            accTradePrice24h = ticker?.acc_trade_price_24h,
-            accTradeVolume24h = ticker?.acc_trade_volume_24h,
-            highest52WeekPrice = ticker?.highest_52_week_price,
-            highest52WeekDate = ticker?.highest_52_week_date,
-            lowest52WeekPrice = ticker?.lowest_52_week_price,
-            lowest52WeekDate = ticker?.lowest_52_week_date,
-            tradeDateTimeKst = "${ticker?.trade_date_kst} ${ticker?.trade_time_kst}",
+            tradePrice = ticker.trade_price,
+            openingPrice = ticker.opening_price,
+            highPrice = ticker.high_price,
+            lowPrice = ticker.low_price,
+            prevClosingPrice = ticker.prev_closing_price,
+            change = ticker.change,
+            signedChangeRate = ticker.signed_change_rate,
+            signedChangePrice = ticker.signed_change_price,
+            accTradePrice24h = ticker.acc_trade_price_24h,
+            accTradeVolume24h = ticker.acc_trade_volume_24h,
+            highest52WeekPrice = ticker.highest_52_week_price,
+            highest52WeekDate = ticker.highest_52_week_date,
+            lowest52WeekPrice = ticker.lowest_52_week_price,
+            lowest52WeekDate = ticker.lowest_52_week_date,
+            tradeDateTimeKst = "${ticker.trade_date_kst} ${ticker.trade_time_kst}",
+            krwRate = tickers.find { it.market == rateMarket }?.trade_price,
         )
 
         return CryptoDetailRes(

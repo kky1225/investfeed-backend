@@ -1,5 +1,7 @@
 package com.example.investfeed.domain.crypto.service
 
+import com.example.investfeed.upbit.market.client.MarketClient
+import com.example.investfeed.upbit.market.dto.res.UpbitMarketRes
 import com.example.investfeed.upbit.ticker.client.TickerClient
 import com.example.investfeed.upbit.ticker.dto.res.UpbitTickerRes
 import org.springframework.stereotype.Service
@@ -32,11 +34,19 @@ class CoinQuotes(
 @Service
 class CoinQuoteService(
     private val tickerClient: TickerClient,
+    private val marketClient: MarketClient,
 ) {
     companion object {
         // 양쪽에 다 있으면 BTC 마켓을 쓴다
         val ESTIMATE_CURRENCIES = listOf("BTC", "USDT")
         private val TRADE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
+    }
+
+    /** 저장된 코드(KRW-XXX)의 코인이 실제로 거래되는 마켓. 원화 마켓이 있으면 원화, 없으면 BTC·USDT 순. 어느 마켓에도 없으면 null */
+    fun findMarket(market: String): UpbitMarketRes? {
+        val coin = market.substringAfter('-')
+        val markets = marketClient.getMarketAll()
+        return (listOf("KRW") + ESTIMATE_CURRENCIES).firstNotNullOfOrNull { currency -> markets.find { it.market == "$currency-$coin" } }
     }
 
     /** estimate=false 면 원화 마켓에 없는 코인은 시세 없는 코인이 된다 */

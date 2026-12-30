@@ -85,7 +85,7 @@ class MultiViewController(
             ApiResponse(
                 code = ResponseCode.CRYPTO_DETAIL.code,
                 message = ResponseCode.CRYPTO_DETAIL.message,
-                result = cryptoService.getCrypto(market = market, req = req)
+                result = cryptoService.getKrwCrypto(market = market, req = req)
             ), HttpStatus.OK
         )
     }
