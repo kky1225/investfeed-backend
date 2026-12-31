@@ -212,8 +212,8 @@ class StockTradeService(
         return memberHoldingRepository.findByMemberId(memberId).mapNotNull { holding ->
             val broker = manualBrokers[holding.broker.id] ?: return@mapNotNull null
             if (holding.stkCd.endsWith("_US") || holding.stkCd.substringBefore('_').takeLast(stkCd.length) != stkCd) return@mapNotNull null
-            val quantity = holding.quantity?.takeIf { it > 0 } ?: return@mapNotNull null
-            val avgPrice = holding.purPrice?.takeIf { it > 0 } ?: return@mapNotNull null
+            val quantity = holding.quantity?.takeIf { it.signum() > 0 } ?: return@mapNotNull null
+            val avgPrice = holding.purPrice?.takeIf { it.signum() > 0 } ?: return@mapNotNull null
             StockTradeHolding(broker = broker, quantity = quantity.toDouble(), avgPrice = avgPrice.toDouble())
         }
     }

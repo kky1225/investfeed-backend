@@ -3,9 +3,9 @@ package com.example.investfeed.domain.holding.service
 import com.example.investfeed.common.util.toPriceText
 import com.example.investfeed.domain.crypto.service.CoinQuote
 import com.example.investfeed.domain.crypto.service.CoinQuoteService
+import com.example.investfeed.domain.holding.dto.req.CryptoManualHoldingCreateReq
+import com.example.investfeed.domain.holding.dto.req.CryptoManualHoldingUpdateReq
 import com.example.investfeed.domain.holding.dto.req.HoldingReorderReq
-import com.example.investfeed.domain.holding.dto.req.ManualHoldingCreateReq
-import com.example.investfeed.domain.holding.dto.req.ManualHoldingUpdateReq
 import com.example.investfeed.domain.holding.dto.res.ManualHoldingItem
 import com.example.investfeed.domain.holding.dto.res.ManualHoldingListRes
 import com.example.investfeed.domain.holding.entity.BrokerType
@@ -16,6 +16,7 @@ import com.example.investfeed.domain.security.CustomUserDetails
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.LocalDateTime
 
 @Service
@@ -51,7 +52,7 @@ class CryptoManualHoldingService(
     }
 
     @Transactional
-    fun createCryptoManualHolding(req: ManualHoldingCreateReq): ManualHoldingItem {
+    fun createCryptoManualHolding(req: CryptoManualHoldingCreateReq): ManualHoldingItem {
         val memberId = getMemberId()
         val memberBroker = memberBrokerRepository.findByMemberIdAndId(memberId, req.brokerId)
             ?: throw IllegalArgumentException("거래소를 찾을 수 없습니다.")
@@ -80,7 +81,7 @@ class CryptoManualHoldingService(
     }
 
     @Transactional
-    fun updateCryptoManualHolding(holdingId: Long, req: ManualHoldingUpdateReq): ManualHoldingItem {
+    fun updateCryptoManualHolding(holdingId: Long, req: CryptoManualHoldingUpdateReq): ManualHoldingItem {
         val memberId = getMemberId()
         val holding = memberHoldingRepository.findByMemberIdAndId(memberId, holdingId)
             ?: throw IllegalArgumentException("보유코인을 찾을 수 없습니다.")
@@ -128,8 +129,8 @@ class CryptoManualHoldingService(
         id = holding.id,
         stkCd = holding.stkCd,
         stkNm = holding.stkNm,
-        purPrice = holding.purPrice ?: 0,
-        quantity = holding.quantity ?: 0,
+        purPrice = holding.purPrice ?: BigDecimal.ZERO,
+        quantity = holding.quantity ?: BigDecimal.ZERO,
         purAmt = holding.purAmt ?: 0,
         curPrc = quote?.price?.toPriceText() ?: "0",
         fluRt = quote?.changeRate?.let { String.format("%.2f", it * 100) } ?: "0",

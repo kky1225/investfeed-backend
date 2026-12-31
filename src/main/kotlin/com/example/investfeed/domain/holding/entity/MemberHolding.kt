@@ -1,6 +1,7 @@
 package com.example.investfeed.domain.holding.entity
 
 import jakarta.persistence.*
+import java.math.BigDecimal
 import java.time.LocalDateTime
 
 @Entity
@@ -23,10 +24,12 @@ class MemberHolding(
     @JoinColumn(name = "broker_id", nullable = false)
     val broker: Broker,
 
-    @Column(name = "pur_price")
-    var purPrice: Long? = null,
+    // 수량·매수단가: 주식은 정수, 코인은 소수 8자리까지
+    @Column(name = "pur_price", precision = 22, scale = 8)
+    var purPrice: BigDecimal? = null,
 
-    var quantity: Long? = null,
+    @Column(precision = 22, scale = 8)
+    var quantity: BigDecimal? = null,
 
     @Column(name = "pur_amt")
     var purAmt: Long? = null,

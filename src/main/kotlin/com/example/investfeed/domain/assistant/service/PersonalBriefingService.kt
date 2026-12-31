@@ -1,6 +1,7 @@
 package com.example.investfeed.domain.assistant.service
 
 import com.example.investfeed.common.util.failure
+import com.example.investfeed.common.util.toPriceText
 import com.example.investfeed.domain.assistant.dto.factsheet.*
 import com.example.investfeed.domain.auth.entity.Member
 import com.example.investfeed.domain.holding.dto.res.HoldingItem
@@ -109,13 +110,13 @@ class PersonalBriefingService(
         val res = manualHoldingService.listManualHoldings(mb.id)
         val items = res.holdings.map { h ->
             val cur = h.curPrc.toLongOrNull() ?: 0L
-            val eval = cur * h.quantity
+            val eval = cur * h.quantity.toLong()
             HoldingItem(
                 id = h.id, stkCd = h.stkCd, stkNm = h.stkNm, curPrc = h.curPrc,
-                purPric = h.purPrice.toString(), purAmt = h.purAmt.toString(), evltAmt = eval.toString(),
+                purPric = h.purPrice.toPriceText(), purAmt = h.purAmt.toString(), evltAmt = eval.toString(),
                 evltvPrft = (eval - h.purAmt).toString(),
                 prftRt = if (h.purAmt > 0) String.format("%.2f", (eval - h.purAmt).toDouble() / h.purAmt * 100) else "0",
-                rmndQty = h.quantity.toString(), possRt = "0", predClosePric = h.basePric,
+                rmndQty = h.quantity.toPriceText(), possRt = "0", predClosePric = h.basePric,
             )
         }
         return HoldingListRes(
@@ -217,11 +218,11 @@ class PersonalBriefingService(
     private fun cryptoManualToHoldingList(mb: MemberBroker): HoldingListRes {
         val res = cryptoManualHoldingService.listCryptoManualHoldings(mb.id)
         val items = res.holdings.map { h ->
-            val eval = ((h.curPrc.toDoubleOrNull() ?: 0.0) * h.quantity).roundToLong()
-            HoldingItem(id = h.id, stkCd = h.stkCd, stkNm = h.stkNm, curPrc = h.curPrc, purPric = h.purPrice.toString(), purAmt = h.purAmt.toString(),
+            val eval = ((h.curPrc.toDoubleOrNull() ?: 0.0) * h.quantity.toDouble()).roundToLong()
+            HoldingItem(id = h.id, stkCd = h.stkCd, stkNm = h.stkNm, curPrc = h.curPrc, purPric = h.purPrice.toPriceText(), purAmt = h.purAmt.toString(),
                 evltAmt = eval.toString(), evltvPrft = if (h.noQuote) "0" else (eval - h.purAmt).toString(),
                 prftRt = if (h.noQuote) "-" else if (h.purAmt > 0) String.format("%.2f", (eval - h.purAmt).toDouble() / h.purAmt * 100) else "0",
-                rmndQty = h.quantity.toString(), possRt = "0", predClosePric = h.basePric, noQuote = h.noQuote, noMarket = h.noMarket, estimated = h.estimated)
+                rmndQty = h.quantity.toPriceText(), possRt = "0", predClosePric = h.basePric, noQuote = h.noQuote, noMarket = h.noMarket, estimated = h.estimated)
         }
         return HoldingListRes(totPurAmt = "0", totEvltAmt = items.sumOf { it.evltAmt.toLongOrNull() ?: 0L }.toString(), totEvltPl = "0", totPrftRt = "0", balance = res.balance.toString(), holdingList = items)
     }

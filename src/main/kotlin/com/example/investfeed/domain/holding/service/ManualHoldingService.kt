@@ -17,6 +17,7 @@ import com.example.investfeed.kiwoom.stock.dto.res.KiwoomStockInterest
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import java.math.BigDecimal
 import java.time.LocalDateTime
 import kotlinx.coroutines.runBlocking
 
@@ -55,8 +56,8 @@ class ManualHoldingService(
                     id = holding.id,
                     stkCd = holding.stkCd,
                     stkNm = holding.stkNm,
-                    purPrice = holding.purPrice ?: 0,
-                    quantity = holding.quantity ?: 0,
+                    purPrice = holding.purPrice ?: BigDecimal.ZERO,
+                    quantity = holding.quantity ?: BigDecimal.ZERO,
                     purAmt = holding.purAmt ?: 0,
                     curPrc = curPrc,
                     fluRt = price?.flu_rt ?: "0",
@@ -84,8 +85,8 @@ class ManualHoldingService(
                 stkCd = req.stkCd,
                 stkNm = req.stkNm,
                 broker = memberBroker.broker,
-                purPrice = req.purPrice,
-                quantity = req.quantity,
+                purPrice = req.purPrice.toBigDecimal(),
+                quantity = req.quantity.toBigDecimal(),
                 purAmt = req.purAmt,
                 displayOrder = nextOrder,
                 updatedAt = LocalDateTime.now()
@@ -99,8 +100,8 @@ class ManualHoldingService(
             id = holding.id,
             stkCd = holding.stkCd,
             stkNm = holding.stkNm,
-            purPrice = holding.purPrice ?: 0,
-            quantity = holding.quantity ?: 0,
+            purPrice = holding.purPrice ?: BigDecimal.ZERO,
+            quantity = holding.quantity ?: BigDecimal.ZERO,
             purAmt = holding.purAmt ?: 0,
             curPrc = price?.cur_prc?.replace("^[+-]".toRegex(), "") ?: "0",
             fluRt = price?.flu_rt ?: "0",
@@ -114,8 +115,8 @@ class ManualHoldingService(
         val holding = memberHoldingRepository.findByMemberIdAndId(memberId, holdingId)
             ?: throw IllegalArgumentException("보유주식을 찾을 수 없습니다.")
 
-        holding.purPrice = req.purPrice
-        holding.quantity = req.quantity
+        holding.purPrice = req.purPrice.toBigDecimal()
+        holding.quantity = req.quantity.toBigDecimal()
         holding.purAmt = req.purAmt
         holding.updatedAt = LocalDateTime.now()
 
@@ -126,8 +127,8 @@ class ManualHoldingService(
             id = holding.id,
             stkCd = holding.stkCd,
             stkNm = holding.stkNm,
-            purPrice = holding.purPrice ?: 0,
-            quantity = holding.quantity ?: 0,
+            purPrice = holding.purPrice ?: BigDecimal.ZERO,
+            quantity = holding.quantity ?: BigDecimal.ZERO,
             purAmt = holding.purAmt ?: 0,
             curPrc = price?.cur_prc?.replace("^[+-]".toRegex(), "") ?: "0",
             fluRt = price?.flu_rt ?: "0",

@@ -2,10 +2,10 @@ package com.example.investfeed.domain.holding.controller
 
 import com.example.investfeed.common.exception.ApiResponse
 import com.example.investfeed.domain.ResponseCode
+import com.example.investfeed.domain.holding.dto.req.CryptoManualHoldingCreateReq
+import com.example.investfeed.domain.holding.dto.req.CryptoManualHoldingUpdateReq
 import com.example.investfeed.domain.holding.dto.req.HoldingReorderReq
-import com.example.investfeed.domain.holding.dto.req.ManualHoldingCreateReq
 import com.example.investfeed.domain.holding.dto.req.MemberBrokerBalanceUpdateReq
-import com.example.investfeed.domain.holding.dto.req.ManualHoldingUpdateReq
 import com.example.investfeed.domain.holding.dto.res.ManualHoldingItem
 import com.example.investfeed.domain.holding.dto.res.ManualHoldingListRes
 import com.example.investfeed.domain.holding.service.CryptoManualHoldingService
@@ -41,7 +41,7 @@ class CryptoManualHoldingController(
     @PostMapping
     @RequiresAction(action = Actions.CREATE)
     fun createCryptoManualHolding(
-        @Valid @RequestBody req: ManualHoldingCreateReq
+        @Valid @RequestBody req: CryptoManualHoldingCreateReq
     ): ResponseEntity<ApiResponse<ManualHoldingItem>> {
         return ResponseEntity(
             ApiResponse(
@@ -56,7 +56,7 @@ class CryptoManualHoldingController(
     @RequiresAction(action = Actions.UPDATE)
     fun updateCryptoManualHolding(
         @PathVariable holdingId: Long,
-        @Valid @RequestBody req: ManualHoldingUpdateReq
+        @Valid @RequestBody req: CryptoManualHoldingUpdateReq
     ): ResponseEntity<ApiResponse<ManualHoldingItem>> {
         return ResponseEntity(
             ApiResponse(
