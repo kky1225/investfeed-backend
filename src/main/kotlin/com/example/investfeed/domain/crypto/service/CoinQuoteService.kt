@@ -42,11 +42,17 @@ class CoinQuoteService(
         private val TRADE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
     }
 
-    /** 저장된 코드(KRW-XXX)의 코인이 실제로 거래되는 마켓. 원화 마켓이 있으면 원화, 없으면 BTC·USDT 순. 어느 마켓에도 없으면 null */
+    /** 업비트에서 거래되는 모든 코인을 실제로 거래되는 마켓 하나씩으로. 원화 마켓이 있으면 원화, 없으면 BTC·USDT 순이고 목록도 이 순서다 */
+    fun listTradeMarkets(): List<UpbitMarketRes> {
+        val byCurrency = marketClient.getMarketAll().groupBy { it.market.substringBefore('-') }
+        return (listOf("KRW") + ESTIMATE_CURRENCIES).flatMap { byCurrency[it].orEmpty() }
+            .distinctBy { it.market.substringAfter('-') }
+    }
+
+    /** 저장된 코드(KRW-XXX)의 코인이 실제로 거래되는 마켓. 어느 마켓에도 없으면 null */
     fun findMarket(market: String): UpbitMarketRes? {
         val coin = market.substringAfter('-')
-        val markets = marketClient.getMarketAll()
-        return (listOf("KRW") + ESTIMATE_CURRENCIES).firstNotNullOfOrNull { currency -> markets.find { it.market == "$currency-$coin" } }
+        return listTradeMarkets().find { it.market.substringAfter('-') == coin }
     }
 
     /** estimate=false 면 원화 마켓에 없는 코인은 시세 없는 코인이 된다 */

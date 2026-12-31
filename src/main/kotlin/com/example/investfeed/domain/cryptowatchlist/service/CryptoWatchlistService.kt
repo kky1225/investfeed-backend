@@ -130,8 +130,11 @@ class CryptoWatchlistService(
             .orElseThrow { IllegalArgumentException("그룹을 찾을 수 없습니다.") }
         require(group.memberId == memberId) { "접근 권한이 없습니다." }
 
-        val items = itemRepository.findByGroupIdOrderByDisplayOrderAsc(groupId)
-        val markets = items.map { it.market }
+        // 원화 마켓에 없는 코인은 원화 실시간 시세가 없다. 그런 코인만 구독하면 다른 화면이 쓰던 연결까지 받을 것 없는 연결로 바뀐다
+        val tradeMarkets = coinQuoteService.listTradeMarkets().map { it.market }.toSet()
+        val markets = itemRepository.findByGroupIdOrderByDisplayOrderAsc(groupId)
+            .map { it.market }
+            .filter { it in tradeMarkets }
         if (markets.isNotEmpty()) {
             cryptoStreamClient.cryptoListStream(markets)
         }

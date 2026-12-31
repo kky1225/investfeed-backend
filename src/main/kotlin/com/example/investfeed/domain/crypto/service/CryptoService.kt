@@ -287,22 +287,30 @@ class CryptoService(
         )
     }
 
+    /**
+     * 코인 검색. 원화 마켓에 없는 코인도 찾는다. 이름·기호가 정확히 같은 코인, 원화 마켓 코인, 나머지 순.
+     * "BTC" 로 BTC 마켓 코인이 모두 걸리지 않게, 마켓 코드는 "KRW-BTC" 처럼 코드로 입력했을 때만 견준다.
+     */
     fun searchCryptos(keyword: String): List<CryptoSearchItem> {
-        val lower = keyword.lowercase()
-        return marketClient.getKrwMarkets()
-            .filter {
-                it.korean_name.contains(keyword) ||
-                        it.english_name.lowercase().contains(lower) ||
-                        it.market.lowercase().contains(lower)
-            }
-            .take(20)
-            .map {
-                CryptoSearchItem(
-                    market = it.market,
-                    koreanName = it.korean_name,
-                    englishName = it.english_name,
+        val byCode = '-' in keyword
+        return coinQuoteService.listTradeMarkets()
+            .mapNotNull { info ->
+                val symbol = info.market.substringAfter('-')
+                val names = listOf(symbol, info.korean_name, info.english_name, info.market)
+                val searched = if (byCode) names else names - info.market
+                if (searched.none { it.contains(keyword, ignoreCase = true) }) return@mapNotNull null
+
+                val exact = names.any { it.equals(keyword, ignoreCase = true) }
+                exact to CryptoSearchItem(
+                    market = "KRW-$symbol",
+                    tradeMarket = info.market,
+                    koreanName = info.korean_name,
+                    englishName = info.english_name,
                 )
             }
+            .sortedByDescending { (exact, _) -> exact }
+            .take(20)
+            .map { (_, item) -> item }
     }
 
     /**
