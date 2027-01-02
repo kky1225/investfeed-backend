@@ -2,11 +2,11 @@ package com.example.investfeed.internal.assistant.tool
 
 import com.example.investfeed.common.util.failure
 import com.example.investfeed.domain.assistant.repository.AssistantStockAliasRepository
+import com.example.investfeed.domain.crypto.service.CoinQuoteService
 import com.example.investfeed.domain.holding.repository.MemberHoldingRepository
 import com.example.investfeed.domain.stock.repository.StockMasterRepository
 import com.example.investfeed.domain.us.stock.entity.UsStockMaster
 import com.example.investfeed.domain.us.stock.repository.UsStockMasterRepository
-import com.example.investfeed.upbit.market.client.MarketClient
 import mu.KotlinLogging
 import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
@@ -19,7 +19,7 @@ class StockResolver(
     private val stockMasterRepository: StockMasterRepository,
     private val usStockMasterRepository: UsStockMasterRepository,
     private val memberHoldingRepository: MemberHoldingRepository,
-    private val marketClient: MarketClient,
+    private val coinQuoteService: CoinQuoteService,
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -27,7 +27,7 @@ class StockResolver(
         const val MAX_CANDIDATES = 5
         private val KR_CODE = Regex("^\\d[0-9A-Z]{5}$")   // 신규 ETF 는 영문 섞인 코드 (0069M0) — 후보 버튼이 코드로 다시 찾는다
         private val US_TICKER = Regex("^[A-Z]{1,5}$")
-        private val CRYPTO_CODE = Regex("^KRW-[A-Z0-9]{2,10}$")
+        private val CRYPTO_CODE = Regex("^(KRW|BTC|USDT)-[A-Z0-9]{1,10}$")   // 웹 검색에 보이는 BTC-XXX 로 물어도 찾는다
         private val COIN_CACHE_TTL: Duration = Duration.ofHours(1)
         private val MASTER_CACHE_TTL: Duration = Duration.ofHours(1)
         private val SPACES = Regex("\\s+")
@@ -38,7 +38,11 @@ class StockResolver(
     private data class Named(val stock: ResolvedStock, val keys: List<String>)
     @Volatile private var masterCache: Pair<Instant, List<Named>>? = null
 
-    private data class Coin(val market: String, val koreanName: String, val symbol: String)
+    private data class Coin(val koreanName: String, val symbol: String, val tradeMarket: String) {
+        val stock = ResolvedStock("KRW-$symbol", koreanName, StockMarket.CRYPTO, tradeMarket = tradeMarket)
+
+        fun matches(q: String) = koreanName == q || symbol == q.uppercase()
+    }
     @Volatile private var coinCache: Pair<Instant, List<Coin>>? = null
 
     fun resolve(query: String, memberId: Long, marketHint: StockMarket? = null): ResolvedStock {
@@ -51,16 +55,21 @@ class StockResolver(
             val market = runCatching { StockMarket.valueOf(a.market) }.getOrNull()
             if (market != null && (marketHint == null || marketHint == market)) exactByCode(a.stkCd, market)?.let { return it }
         }
-        val candidates = partial(q, marketHint).distinctBy { it.market to it.code }
+        // 원화 마켓에 없는 코인은 주식·원화 코인·별칭의 답을 바꾸지 않게 그다음에 찾는다.
+        // 이름 일부로 찾을 때도 이미 한 종목으로 정해졌으면 끼어들지 않고, 되물을 때만 후보 뒤에 붙인다
+        val otherCoins = if (marketHint == null || marketHint == StockMarket.CRYPTO) allCoins().filter { it.stock.noKrwMarket } else emptyList()
+        otherCoins.firstOrNull { it.matches(q) }?.let { return it.stock }
+        val found = partial(q, marketHint).distinctBy { it.market to it.code }
+        val candidates = if (found.size == 1) found else found + otherCoins.filter { it.koreanName.contains(q) }.map { it.stock }
         if (candidates.isEmpty()) suggest(q, marketHint)
         if (candidates.size == 1) return candidates.first()
 
         val heldCodes = memberHoldingRepository.findByMemberId(memberId).map { it.stkCd }.toSet()
-        val held = candidates.filter { it.assetCode in heldCodes }
-        if (held.size == 1) return held.first()
+        // 보유 종목이 하나면 그 종목으로 정한다. 이때도 주식·원화 코인을 먼저 본다
+        listOf(found, candidates).forEach { list -> list.filter { it.assetCode in heldCodes }.singleOrNull()?.let { return it } }
         throw ToolException(
             "종목 후보가 여럿입니다: $q",
-            candidates.take(MAX_CANDIDATES).map { StockCandidate(it.code, it.name, it.market) },
+            candidates.take(MAX_CANDIDATES).map { StockCandidate(it.code, it.name, it.market, tradeMarket = it.tradeMarket) },
             query = q,
         )
     }
@@ -71,7 +80,7 @@ class StockResolver(
             stockMasterRepository.findByStkCdIn(listOf(upper)).firstOrNull()?.let { return ResolvedStock(it.stkCd, it.stkNm, StockMarket.KR) }
         }
         if ((hint == null || hint == StockMarket.CRYPTO) && CRYPTO_CODE.matches(upper)) {
-            coins().firstOrNull { it.market == upper }?.let { return ResolvedStock(it.market, it.koreanName, StockMarket.CRYPTO) }
+            allCoins().firstOrNull { it.stock.code == upper || it.tradeMarket == upper }?.let { return it.stock }
         }
         if ((hint == null || hint == StockMarket.US) && US_TICKER.matches(upper)) {
             usStockMasterRepository.findByStkCdIn(listOf(upper)).firstOrNull()?.let { return us(it) }
@@ -85,8 +94,7 @@ class StockResolver(
                 ?.let { return ResolvedStock(it.stkCd, it.stkNm, StockMarket.KR) }
         }
         if (hint == null || hint == StockMarket.CRYPTO) {
-            val upper = q.uppercase()
-            coins().firstOrNull { it.koreanName == q || it.symbol == upper }?.let { return ResolvedStock(it.market, it.koreanName, StockMarket.CRYPTO) }
+            krwCoins().firstOrNull { it.matches(q) }?.let { return it.stock }
         }
         if (hint == null || hint == StockMarket.US) {
             usStockMasterRepository.search(q, PageRequest.of(0, 20)).firstOrNull { it.stkNm.equals(q, true) || it.stkEnm.equals(q, true) }
@@ -101,7 +109,7 @@ class StockResolver(
             out += stockMasterRepository.findTop20ByStkNmContainingIgnoreCase(q).map { ResolvedStock(it.stkCd, it.stkNm, StockMarket.KR) }
         }
         if (hint == null || hint == StockMarket.CRYPTO) {
-            out += coins().filter { it.koreanName.contains(q) }.map { ResolvedStock(it.market, it.koreanName, StockMarket.CRYPTO) }
+            out += krwCoins().filter { it.koreanName.contains(q) }.map { it.stock }
         }
         if ((hint == null || hint == StockMarket.US) && q.length >= 2) {
             out += usStockMasterRepository.search(q, PageRequest.of(0, 20)).map { us(it) }
@@ -116,7 +124,7 @@ class StockResolver(
     private fun suggest(q: String, hint: StockMarket?): Nothing {
         val named = named(hint)
         val tokens = q.lowercase().split(SPACES).filter { it.isNotEmpty() }
-        val byTokens = named.filter { n -> n.keys.any { k -> tokens.all { k.contains(it) } } }.sortedBy { it.stock.name.length }
+        val byTokens = named.filter { n -> n.keys.any { k -> tokens.all { k.contains(it) } } }.sortedWith(compareBy({ it.stock.noKrwMarket }, { it.stock.name.length }))
         val hits = byTokens.ifEmpty {
             val nq = norm(q)
             named.map { n -> n to n.keys.maxOf { similarity(nq, it) } }
@@ -127,13 +135,14 @@ class StockResolver(
         if (hits.isEmpty()) throw ToolException("종목을 찾지 못했습니다: $q")
         throw ToolException(
             "정확히 일치하는 종목이 없습니다: $q",
-            hits.map { it.stock }.distinctBy { it.market to it.code }.take(MAX_CANDIDATES).map { StockCandidate(it.code, it.name, it.market, similar = true) },
+            hits.map { it.stock }.distinctBy { it.market to it.code }.take(MAX_CANDIDATES)
+                .map { StockCandidate(it.code, it.name, it.market, similar = true, tradeMarket = it.tradeMarket) },
             query = q,
         )
     }
 
     private fun named(hint: StockMarket?): List<Named> {
-        val coins = coins().map { Named(ResolvedStock(it.market, it.koreanName, StockMarket.CRYPTO), listOf(norm(it.koreanName), norm(it.symbol))) }
+        val coins = allCoins().map { Named(it.stock, listOf(norm(it.koreanName), norm(it.symbol))) }
         return (masters() + coins).filter { hint == null || it.stock.market == hint }
     }
 
@@ -169,10 +178,13 @@ class StockResolver(
         return ResolvedStock(m.stkCd, if (etf) m.stkCd else fullName, StockMarket.US, m.stexTp, fullName = fullName, etf = etf)
     }
 
-    private fun coins(): List<Coin> {
+    private fun krwCoins(): List<Coin> = allCoins().filterNot { it.stock.noKrwMarket }
+
+    /** 업비트에서 거래되는 모든 코인. 원화 마켓 코인이 앞에 오고, BTC·USDT 마켓에만 있는 코인이 뒤에 온다 */
+    private fun allCoins(): List<Coin> {
         val cached = coinCache
         if (cached != null && cached.first.plus(COIN_CACHE_TTL).isAfter(Instant.now())) return cached.second
-        val list = runCatching { marketClient.getKrwMarkets().map { Coin(it.market, it.korean_name, it.market.removePrefix("KRW-")) } }
+        val list = runCatching { coinQuoteService.listTradeMarkets().map { Coin(it.korean_name, it.market.substringAfter('-'), it.market) } }
             .onFailure { log.failure(it) { "업비트 마켓 목록 조회 실패 (종목 해석)" } }
             .getOrDefault(cached?.second ?: emptyList())
         coinCache = Instant.now() to list

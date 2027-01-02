@@ -7,6 +7,7 @@ import com.example.investfeed.domain.assistant.dto.message.Section
 import com.example.investfeed.domain.assistant.service.BriefingTemplateRenderer
 import com.example.investfeed.domain.calendar.service.EconomicCalendarService
 import com.example.investfeed.domain.dividend.dto.res.StockDividendRes
+import com.example.investfeed.domain.crypto.service.CoinQuoteService
 import com.example.investfeed.domain.dividend.service.StockDividendService
 import com.example.investfeed.domain.marketindex.service.MarketIndexService
 import com.example.investfeed.domain.news.service.NewsService
@@ -40,6 +41,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import mu.KotlinLogging
 import org.springframework.stereotype.Service
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
@@ -238,9 +240,10 @@ class DataToolService(
         val price: Double, val changeRate: Double?, val changeAmount: Double?, val volume: Double?,
         val high: Double?, val low: Double?, val high52w: Double?, val low52w: Double?,
         val title: String = name,   // 카드 제목(상세형) — 1종목 제목·비교 블록 제목 모두. 미국은 풀네임, 티커는 화면이 옆 칸으로
-        val basis: String? = null,  // 기준 표기 "10/15(수) 종가"·"10/17(금) 장중"·"현지 10/15(수) 종가". 코인 실시간은 null
+        val basis: String? = null,  // 기준 표기 "10/15(수) 종가"·"10/17(금) 장중"·"현지 10/15(수) 종가". 원화 마켓 코인의 실시간은 null
         val session: SessionQuote? = null,  // 미국 현재 장 이름과 등락률 (토스 연동 회원만). 없으면 키움 값만 보인다
         val profile: StockProfile? = null,  // 종목 기본 정보 (현재 시세만. 날짜 지정 시세·코인은 null)
+        val krwPrice: Double? = null,       // 원화 마켓에 없는 코인의 원화 추산가. 가격·등락·고저는 모두 currency(BTC·USDT) 단위다
     )
 
     /**
@@ -322,11 +325,14 @@ class DataToolService(
         val notices = stocks.mapNotNull { s -> dateOf(s)?.let { unavailableDay(s.market, it) } }.distinct()
         val available = stocks.filter { s -> dateOf(s)?.let { unavailableDay(s.market, it) } == null }
         if (available.isEmpty()) return TextReply(notices.joinToString("\n"))
-        val quotes = available.map { s ->
+        val noTrades = mutableListOf<String>()
+        val quotes = available.mapNotNull { s ->
             val d = dateOf(s)
-            if (d == null || isLiveDay(s.market, d)) quote(s) else dailyQuote(s, d)
+            if (d == null || isLiveDay(s.market, d)) quote(s)
+            else dailyQuote(s, d) ?: null.also { noTrades += "${s.name}은(는) ${TemplateFormat.monthDay(d)} 09:00~익일 09:00에 거래가 없었습니다." }
         }
-        return if (notices.isEmpty()) quotes else QuoteAnswer(quotes, notices.joinToString("\n"))
+        val notice = (notices + noTrades).joinToString("\n")
+        return if (quotes.isEmpty()) TextReply(notice) else if (notice.isEmpty()) quotes else QuoteAnswer(quotes, notice)
     }
 
     private fun isLiveDay(market: StockMarket, date: LocalDate): Boolean = when (market) {
@@ -335,7 +341,8 @@ class DataToolService(
         StockMarket.CRYPTO -> date == LocalDate.now()
     }
 
-    private fun dailyQuote(s: ResolvedStock, date: LocalDate): StockQuote {
+    /** null = 그날 거래가 없던 코인. 원화 마켓에 없는 코인은 거래가 없는 날이 흔하고, 그날은 일봉도 없다 */
+    private fun dailyQuote(s: ResolvedStock, date: LocalDate): StockQuote? {
         val key = date.format(YYYYMMDD)
         val md = TemplateFormat.monthDay(date)
         fun p(v: String?) = TemplateFormat.parse(v)?.let { abs(it) }
@@ -364,11 +371,16 @@ class DataToolService(
             StockMarket.CRYPTO -> {
                 // 업비트 일봉은 KST 09:00 시작 → 그날 캔들은 다음 날 09:00(= UTC 00:00) 직전까지
                 val to = "${date.plusDays(1)}T00:00:00"   // candle_date_time_utc 형식 (CryptoService 페이지 조회와 같음)
-                val c = candleClient.getCandlesDays(s.code, count = 1, to = to).firstOrNull()
+                fun candle(market: String) = candleClient.getCandlesDays(market, count = 1, to = to).firstOrNull()
                     ?.takeIf { it.candle_date_time_kst?.startsWith(date.toString()) == true }
-                    ?: throw ToolException("${s.name} ${md} 시세가 없습니다")
-                build(c.trade_price ?: throw ToolException("${s.name} ${md} 종가가 없습니다"), c.prev_closing_price,
-                    c.candle_acc_trade_volume, c.high_price, c.low_price, "KRW", "$md 일봉 (09:00~익일 09:00)")
+                val currency = s.coinCurrency
+                val c = candle(s.coinMarket) ?: if (s.noKrwMarket) return null else throw ToolException("${s.name} ${md} 시세가 없습니다")
+                val close = c.trade_price ?: throw ToolException("${s.name} ${md} 종가가 없습니다")
+                // 원화 추산은 그날의 BTC·USDT 종가로 계산한다. 이 조회만 실패하면 추산 없이 보여 준다
+                val krwRate = if (!s.noKrwMarket) null else runCatching { candle("KRW-$currency") }
+                    .onFailure { log.failure(it) { "원화 환산용 일봉 조회 실패 KRW-$currency" } }.getOrNull()?.trade_price
+                build(close, c.prev_closing_price, c.candle_acc_trade_volume, c.high_price, c.low_price, currency, "$md 일봉 (09:00~익일 09:00)")
+                    .copy(krwPrice = krwRate?.let { close * it })
             }
         }
     }
@@ -485,13 +497,28 @@ class DataToolService(
             )
         }
         StockMarket.CRYPTO -> {
-            val t = tickerClient.getTickers(s.code).firstOrNull() ?: throw ToolException("${s.name} 시세 조회에 실패했습니다")
+            // 원화 마켓에 없는 코인은 코인 상세 화면처럼 BTC·USDT 가격 그대로 보이고, 원화는 추산값을 따로 준다
+            val currency = s.coinCurrency
+            val rateMarket = "KRW-$currency".takeIf { s.noKrwMarket }
+            val tickers = tickerClient.getTickers(listOfNotNull(s.coinMarket, rateMarket).joinToString(","))
+            val t = tickers.find { it.market == s.coinMarket } ?: throw ToolException("${s.name} 시세 조회에 실패했습니다")
             val price = t.trade_price ?: throw ToolException("${s.name} 현재가가 없습니다")
-            val prev = t.prev_closing_price?.takeIf { it > 0 }
+            // 오늘 거래가 없으면 등락은 0 이고 오늘의 고가·저가는 없다
+            val tradedToday = rateMarket == null || CoinQuoteService.isTradedToday(t)
+            val prev = (if (tradedToday) t.prev_closing_price else price)?.takeIf { it > 0 }
+            val tradedAt = t.trade_timestamp?.let { Instant.ofEpochMilli(it).atZone(UsMarketCalendarService.KST) }
+            // 업비트의 하루는 09:00 에 바뀌어, 오늘 새벽 거래도 어제 거래로 친다. 그때는 날짜와 어긋나지 않게 적는다
+            val noTrade = if (tradedAt?.toLocalDate() == LocalDate.now()) "오전 9시 이후 거래 없음" else "오늘 거래 없음"
             StockQuote(
-                s.code, s.name, s.market, s.link, "KRW",
+                s.code, s.name, s.market, s.link, currency,
                 price = price, changeRate = prev?.let { (price / it - 1) * 100 }, changeAmount = prev?.let { price - it }, volume = t.acc_trade_volume_24h,
-                high = t.high_price, low = t.low_price, high52w = t.highest_52_week_price, low52w = t.lowest_52_week_price, title = s.title,
+                high = t.high_price.takeIf { tradedToday }, low = t.low_price.takeIf { tradedToday },
+                high52w = t.highest_52_week_price, low52w = t.lowest_52_week_price, title = s.title,
+                basis = if (rateMarket == null) null else listOfNotNull(
+                    tradedAt?.let { "${TemplateFormat.monthDay(it.toLocalDate())} ${it.format(HH_MM)} 거래" },
+                    noTrade.takeIf { !tradedToday },
+                ).joinToString(" · ").ifEmpty { null },
+                krwPrice = tickers.find { it.market == rateMarket }?.trade_price?.let { price * it },
             )
         }
     }

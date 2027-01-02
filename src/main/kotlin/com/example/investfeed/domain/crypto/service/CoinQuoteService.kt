@@ -40,6 +40,9 @@ class CoinQuoteService(
         // 양쪽에 다 있으면 BTC 마켓을 쓴다
         val ESTIMATE_CURRENCIES = listOf("BTC", "USDT")
         private val TRADE_DATE = DateTimeFormatter.ofPattern("yyyyMMdd")
+
+        /** 오늘 거래가 있었는지. 없으면 전일 종가·고가·저가·등락률이 마지막 거래일 값으로 온다 (업비트 하루는 UTC 기준) */
+        fun isTradedToday(ticker: UpbitTickerRes): Boolean = ticker.trade_date == LocalDate.now(ZoneOffset.UTC).format(TRADE_DATE)
     }
 
     /** 업비트에서 거래되는 모든 코인을 실제로 거래되는 마켓 하나씩으로. 원화 마켓이 있으면 원화, 없으면 BTC·USDT 순이고 목록도 이 순서다 */
@@ -81,9 +84,8 @@ class CoinQuoteService(
         val rate = krwTickers["KRW-$currency"]
         val price = ticker?.trade_price?.let { p -> rate?.trade_price?.let { p * it } } ?: return@firstNotNullOfOrNull null
 
-        // 오늘 거래가 없으면 전일 종가와 등락률이 마지막 거래일 값으로 온다. 이때 어제 종가는 마지막 거래가와 같다 (업비트 하루는 UTC 기준)
-        val tradedToday = ticker.trade_date == LocalDate.now(ZoneOffset.UTC).format(TRADE_DATE)
-        val prevCoinPrice = if (tradedToday) ticker.prev_closing_price else ticker.trade_price
+        // 오늘 거래가 없으면 어제 종가는 마지막 거래가와 같다
+        val prevCoinPrice = if (isTradedToday(ticker)) ticker.prev_closing_price else ticker.trade_price
         val prevClose = prevCoinPrice?.let { p -> rate?.prev_closing_price?.let { p * it } }?.takeIf { it > 0 }
         val changeRate = prevClose?.let { price / it - 1 }
 

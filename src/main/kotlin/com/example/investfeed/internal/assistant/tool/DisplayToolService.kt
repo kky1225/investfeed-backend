@@ -125,6 +125,8 @@ class DisplayToolService(
         val asOf: LocalDateTime, val code: String, val name: String, val market: StockMarket, val link: String, val currency: String,
         val curPrc: Double?, val dayRate: Double?, val dayChange: Double?, val brokers: List<HoldingCardBroker>,
         val title: String = name,   // 카드 제목(상세형) — 미국은 풀네임, 티커는 화면이 옆 칸으로
+        val estimated: Boolean = false, // 원화 마켓에 없어 BTC·USDT 마켓 가격으로 추산한 코인
+        val tradedAt: Long? = null,     // 추산한 코인의 마지막 거래 시각(epoch ms)
     )
 
     fun myHolding(member: Member, stockQuery: String): CardRef {
@@ -139,7 +141,7 @@ class DisplayToolService(
             currency = if (s.market == StockMarket.US) "USD" else "KRW",
             curPrc = first.curPrc, dayRate = first.dayRate, dayChange = hits.mapNotNull { it.second.dayChange }.takeIf { it.isNotEmpty() }?.sum(),
             brokers = hits.map { (b, h) -> HoldingCardBroker(b.brokerName, h.qty, h.purPrice, h.eval, h.evalProfit, h.totalRate, h.purCurrency) },
-            title = s.title,
+            title = s.title, estimated = first.estimated, tradedAt = first.tradedAt,
         )
         return cardStore.put(member.id, KIND_HOLDING, card)
     }

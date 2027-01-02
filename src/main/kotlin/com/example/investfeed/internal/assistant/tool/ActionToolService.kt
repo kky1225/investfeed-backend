@@ -56,9 +56,13 @@ class ActionToolService(
         val confirmRef: String? = null,  // 등록 버튼이 보내는 확인 카드 참조 (Redis 원본으로 등록해 화면 값 변조를 막는다)
     )
 
-    fun previewPriceAlert(member: Member, stockQuery: String, price: Double, direction: PriceTargetDirection): PriceAlertPreview {
+    fun previewPriceAlert(member: Member, stockQuery: String, price: Double, direction: PriceTargetDirection): Any {
         if (price <= 0) throw ToolException("목표가는 0보다 커야 합니다")
         val s = stockResolver.resolve(stockQuery, member.id)
+        // 목표가 알림은 원화 마켓 시세만 확인한다
+        if (s.noKrwMarket) {
+            return DataToolService.TextReply("${s.name}은(는) 원화 마켓에 없는 코인이라 목표가 알림을 아직 지원하지 않습니다.")
+        }
         val currency = if (s.market == StockMarket.US) "USD" else "KRW"
         val preview = PriceAlertPreview(LocalDateTime.now(), s.code, s.name, s.market, s.assetCode, price, direction, currency)
         return preview.copy(confirmRef = cardStore.put(member.id, KIND_CONFIRM_PRICE_ALERT, preview).cardRef)
